@@ -1,0 +1,56 @@
+"""gpc's sample command: one mppi_sim run of a task, with a trained policy's
+samples next to MPPI's, as learning/runtime.yaml sets (needs controllers/build/mppi_sim):
+
+    python -m learning.runtime walk --out analysis/log/learning/<run>/runtime
+
+<out>/<name>.yaml is the task as it ran: the task from runtime.yaml's tasks_yaml,
+with runtime.yaml's policy block and num_threads. mppi_sim writes <out>/<name>.csv,
+<name>_qpos.csv and <name>.gif next to it. <name> is --name, else the task.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+from learning.mppi import MPPI_SIM, repo_path, write_task_yaml
+
+SETTINGS = Path(__file__).with_name("runtime.yaml")
+KEYS     = {"tasks_yaml", "num_threads", "policy"}
+
+
+def run(task: str, out: Path, name: str) -> None:
+    settings = yaml.safe_load(SETTINGS.read_text())
+    if set(settings) != KEYS:
+        raise SystemExit(f"{SETTINGS}: expected keys {sorted(KEYS)}, got {sorted(settings)}")
+
+    csv = out / f"{name}.csv"
+    if csv.exists():
+        raise SystemExit(f"{csv} exists: give another --name or --out")
+
+    out.mkdir(parents=True, exist_ok=True)
+    task_yaml = out / f"{name}.yaml"
+    write_task_yaml(task_yaml, task, repo_path(settings["tasks_yaml"]),
+                    settings["policy"], settings["num_threads"])
+
+    env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}   # renders the GIF (common/harness.h)
+    cmd = [str(MPPI_SIM), task, str(task_yaml.resolve()), str(csv.resolve())]
+    code = subprocess.run(cmd, env=env).returncode
+    if code != 0:
+        raise SystemExit(f"mppi_sim exited with {code}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run a task with a trained policy (learning/runtime.yaml).")
+    parser.add_argument("task", help="a task in runtime.yaml's tasks_yaml, e.g. walk")
+    parser.add_argument("--out", type=Path, required=True, help="output folder")
+    parser.add_argument("--name", help="file name of this run's outputs (default: the task)")
+    args = parser.parse_args()
+    run(args.task, args.out, args.name or args.task)
+
+
+if __name__ == "__main__":
+    main()

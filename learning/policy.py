@@ -26,7 +26,7 @@ FLOW_STEPS = 10               # gpc's Policy.dt = 0.1
 
 @dataclass
 class ModelConfig:
-    """The network's size: config.yaml's model block."""
+    """The network's size: train.yaml's model block."""
     feature_dims: list[int]
     timestep_embedding_dim: int
     kernel_size: int

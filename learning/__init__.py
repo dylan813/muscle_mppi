@@ -7,5 +7,8 @@ Control, Kurtz & Burdick 2025, github.com/vincekurtz/gpc) to PyTorch.
                        commands (python -m learning.training train | fit)
     mppi.py            the C++ controller's side: observation layout, knots, dataset
                        files, running mppi_sim episodes
-    config.yaml        training settings
+    runtime.py         gpc's sample command: one mppi_sim run with a trained policy
+                       (python -m learning.runtime)
+    train.yaml         training settings
+    runtime.yaml       runtime settings
 """

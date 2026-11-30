@@ -1,6 +1,6 @@
 """gpc's training.py: fitting the policy to MPPI's plans, round by round.
 
-  settings      config.yaml, read into Config
+  settings      train.yaml, read into Config
   loss          gpc's flow-matching loss (inside gpc's fit_policy)
   fitting       fit_policy, fit_round (gpc's jit_fit), the optimizer
   checkpoints   gpc's rule
@@ -19,7 +19,7 @@
 
                   python -m learning.training fit --data analysis/data/mppi_sim/mppi_sim --out analysis/log/gpc/<run>
 
-Settings come from --config (default learning/config.yaml). MPPI's plans are
+Settings come from --config (default learning/train.yaml). MPPI's plans are
 converted to the task's knots (mppi.KnotSpline). The policy is saved to
 <out>/policy.pt, and exported for the C++ controller to <out>/policy.onnx
 (policy.export_onnx). wandb keeps its local files in <out>.
@@ -40,9 +40,9 @@ from learning.mppi import (FELL, GOAL, KnotSpline, delete_dataset_files, load_ro
                            round_costs, run_episodes, write_task_yaml)
 from learning.policy import ModelConfig, Policy, export_onnx, to_network
 
-# ── Settings (config.yaml; see it for each value's source) ───────────────────
+# ── Settings (train.yaml; see it for each value's source) ────────────────────
 
-DEFAULT_PATH = Path(__file__).with_name("config.yaml")
+DEFAULT_PATH = Path(__file__).with_name("train.yaml")
 
 
 @dataclass
@@ -247,7 +247,7 @@ def finish(session: Session, cfg: Config, out: Path) -> None:
     session.logger.finish()
 
 
-RUN_CONFIG  = "config.yaml"   # in <out>: the settings the run started with, which --resume uses
+RUN_CONFIG  = "train.yaml"    # in <out>: the settings the run started with, which --resume uses
 RESUME_FILE = "resume.pt"     # in <out>: what --resume continues from, rewritten after every round
 
 
@@ -257,7 +257,7 @@ def round_folder(out: Path, round_index: int) -> Path:
 
 def train_command(config_path: Path, out: Path) -> None:
     """Start a run at out with the settings at config_path, copied to
-    <out>/config.yaml for --resume."""
+    <out>/train.yaml for --resume."""
     if out.exists():
         raise SystemExit(f"{out} exists: give a new --out, so runs don't mix (or --resume it)")
     cfg = load_config(config_path)
@@ -400,10 +400,10 @@ def main() -> None:
     fit.add_argument("--data", nargs="+", required=True,
                      help="episode prefixes, as given to mppi_sim --dataset")
     train.add_argument("--resume", action="store_true",
-                       help="continue the run at --out after its last finished round, with its own config.yaml")
+                       help="continue the run at --out after its last finished round, with its own train.yaml")
     for command in (train, fit):
         command.add_argument("--config", type=Path, default=None,
-                             help="settings YAML (default learning/config.yaml)")
+                             help="settings YAML (default learning/train.yaml)")
         command.add_argument("--out", type=Path, required=True,
                              help="output folder for the policy and wandb's files")
     args = parser.parse_args()
@@ -413,7 +413,7 @@ def main() -> None:
         fit_command(load_config(config_path), args.data, args.out)
     elif args.resume:
         if args.config:
-            parser.error("--resume continues with the run's own settings (<out>/config.yaml); drop --config")
+            parser.error("--resume continues with the run's own settings (<out>/train.yaml); drop --config")
         resume_command(args.out)
     else:
         train_command(config_path, args.out)
