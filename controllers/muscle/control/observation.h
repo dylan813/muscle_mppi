@@ -6,7 +6,7 @@
 // from.
 //
 //   index  term                                              count
-//   0–2    goal − CoM, heading frame (forward, left, up)     3
+//   0–2    goal − trunk origin, heading frame (fwd, left, up) 3
 //   3–5    gravity direction, body frame                     3
 //   6–8    trunk linear velocity, body frame                 3
 //   9–11   trunk angular velocity, body frame                3

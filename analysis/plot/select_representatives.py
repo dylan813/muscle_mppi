@@ -188,9 +188,10 @@ def collect(trials_dir, conditions):
                     "outcome":    outcome,
                     "t_event":    t_event,
                     "t_end":      df["t"].iloc[-1],
-                    # px means whole-robot CoM for muscle and trunk origin for
-                    # pd -- each matches its own cost. Kept only as context; any
-                    # cross-controller position comparison must use the qpos log.
+                    # px is the trunk origin for both controllers in runs since
+                    # commit d04f07a (2026-11-17); older muscle runs log the
+                    # whole-robot CoM. Kept only as context; any cross-controller
+                    # position comparison must use the qpos log.
                     "final_px":   df["px"].iloc[-1],
                     "csv":        os.path.relpath(csv_path, _MODEL_BASE),
                 }
