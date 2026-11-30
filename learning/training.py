@@ -10,6 +10,11 @@
 
                   python -m learning.training train --out analysis/log/gpc/<run>
 
+                train --resume: continue that run after its last finished
+                round (e.g. after a crash), with the settings it started with:
+
+                  python -m learning.training train --out analysis/log/gpc/<run> --resume
+
                 fit: one round, fitted to existing episodes (mppi_sim --dataset):
 
                   python -m learning.training fit --data analysis/data/mppi_sim/mppi_sim --out analysis/log/gpc/<run>
@@ -21,6 +26,7 @@ converted to the task's knots (mppi.KnotSpline). The policy is saved to
 """
 
 import argparse
+import shutil
 import time
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from pathlib import Path
@@ -194,12 +200,13 @@ class RunLogger:
     round (step = round), as cmaes_walk.py does, next to a printed summary
     line as gpc prints one per round."""
 
-    def __init__(self, cfg: WandbConfig, config: dict, out_dir: Path):
+    def __init__(self, cfg: WandbConfig, config: dict, out_dir: Path, run_id: str | None = None):
         """config: what the run was set up with, shown in wandb. wandb keeps its
-        local files in out_dir."""
+        local files in out_dir. run_id: a wandb run to continue (train --resume)."""
         out_dir.mkdir(parents=True, exist_ok=True)
         self.run = wandb.init(project=cfg.project, name=cfg.run_name, config=config,
-                              dir=str(out_dir), mode=cfg.mode)
+                              dir=str(out_dir), mode=cfg.mode,
+                              id=run_id, resume="allow" if run_id else None)
 
     def log_round(self, round_index: int, metrics: dict[str, float]) -> None:
         self.run.log(metrics, step=round_index)
@@ -221,15 +228,16 @@ class Session:
     logger: RunLogger
 
 
-def set_up(cfg: Config, out: Path, logged: dict) -> Session:
-    """gpc's train() setup, seeded. logged: what to show in wandb besides cfg."""
+def set_up(cfg: Config, out: Path, logged: dict, run_id: str | None = None) -> Session:
+    """gpc's train() setup, seeded. logged: what to show in wandb besides cfg.
+    run_id: a wandb run to continue."""
     torch.manual_seed(cfg.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     policy = Policy(cfg.model).to(device)
     print(f"training on {device}")
     return Session(policy, make_optimizer(policy, cfg.fit.learning_rate),
                    KnotSpline.from_task(cfg.mppi_task.name, repo_path(cfg.mppi_task.tasks_yaml)),
-                   RunLogger(cfg.wandb, {**asdict(cfg), **logged}, out))
+                   RunLogger(cfg.wandb, {**asdict(cfg), **logged}, out, run_id))
 
 
 def finish(session: Session, cfg: Config, out: Path) -> None:
@@ -239,27 +247,94 @@ def finish(session: Session, cfg: Config, out: Path) -> None:
     session.logger.finish()
 
 
-def train_command(cfg: Config, out: Path) -> None:
-    """gpc's train() (gpc/training.py:436-475). Each round collects
-    episodes_per_round mppi_sim episodes with the current policy's samples
-    next to MPPI's (round 0: the untrained network), fits the policy to that
-    round's data only, checkpoints by gpc's rule, and logs gpc's metrics plus
-    how many episodes fell or reached the goal and how many rows they logged.
+RUN_CONFIG  = "config.yaml"   # in <out>: the settings the run started with, which --resume uses
+RESUME_FILE = "resume.pt"     # in <out>: what --resume continues from, rewritten after every round
+
+
+def round_folder(out: Path, round_index: int) -> Path:
+    return out / f"round_{round_index:03d}"
+
+
+def train_command(config_path: Path, out: Path) -> None:
+    """Start a run at out with the settings at config_path, copied to
+    <out>/config.yaml for --resume."""
+    if out.exists():
+        raise SystemExit(f"{out} exists: give a new --out, so runs don't mix (or --resume it)")
+    cfg = load_config(config_path)
+    session = set_up(cfg, out, {})
+    shutil.copyfile(config_path, out / RUN_CONFIG)
+    run_rounds(cfg, session, out, first_round=0)
+
+
+def resume_command(out: Path) -> None:
+    """Continue the run at out after its last finished round, with the settings
+    it started with, and the policy, optimizer, random state and wandb run as
+    that round left them. A round cut off mid-way is redone; its folder is
+    kept, renamed (set_aside)."""
+    resume_path = out / RESUME_FILE
+    if not resume_path.exists():
+        raise SystemExit(f"{resume_path} missing: the run finished no round, or predates --resume")
+    cfg = load_config(out / RUN_CONFIG)
+    state = torch.load(resume_path, map_location="cpu", weights_only=True)
+
+    session = set_up(cfg, out, {}, run_id=state["wandb_id"])
+    session.policy.load_state_dict(state["policy"])
+    session.optimizer.load_state_dict(state["optimizer"])
+    torch.set_rng_state(state["rng"])
+    torch.cuda.set_rng_state_all(state["cuda_rng"])
+
+    first_round = state["next_round"]
+    interrupted = round_folder(out, first_round)
+    if interrupted.exists():
+        print(f"set aside the interrupted round as {set_aside(interrupted)}")
+    print(f"resuming at round {first_round}")
+    run_rounds(cfg, session, out, first_round)
+
+
+def set_aside(folder: Path) -> Path:
+    """Rename folder to <name>_interrupted (then _interrupted_2, ...), so its
+    round can be redone in an empty folder and nothing is deleted."""
+    target = folder.with_name(f"{folder.name}_interrupted")
+    k = 2
+    while target.exists():
+        target = folder.with_name(f"{folder.name}_interrupted_{k}")
+        k += 1
+    return folder.rename(target)
+
+
+def save_resume_state(session: Session, out: Path, next_round: int) -> None:
+    """What resume_command continues from. Written to a temporary file, then
+    renamed, so a crash while writing leaves the previous round's intact."""
+    state = {"next_round": next_round,
+             "policy":     session.policy.state_dict(),
+             "optimizer":  session.optimizer.state_dict(),
+             "rng":        torch.get_rng_state(),
+             "cuda_rng":   torch.cuda.get_rng_state_all(),
+             "wandb_id":   session.logger.run.id}
+    tmp = out / f"{RESUME_FILE}.tmp"
+    torch.save(state, tmp)
+    tmp.replace(out / RESUME_FILE)
+
+
+def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> None:
+    """gpc's train() (gpc/training.py:436-475), from first_round on. Each round
+    collects episodes_per_round mppi_sim episodes with the current policy's
+    samples next to MPPI's (round 0: the untrained network), fits the policy to
+    that round's data only, checkpoints by gpc's rule, and logs gpc's metrics
+    plus how many episodes fell or reached the goal and how many rows they
+    logged. Then it saves the resume state.
 
     <out>/round_NNN/ keeps the policy.onnx and tasks.yaml the round collected
     with, and each episode's CSV, console log and (the first gifs_per_round)
     GIF. The episodes' --dataset files are deleted once fitted.
     """
-    if out.exists():
-        raise SystemExit(f"{out} exists: give a new --out, so runs don't mix")
     loop, task = cfg.loop, cfg.mppi_task.name
-    session = set_up(cfg, out, {})
     print(f"{loop.num_rounds} rounds of {loop.episodes_per_round} {task} episodes, "
           f"{loop.parallel_episodes} at a time with {loop.threads_per_episode} threads each, "
           f"{loop.policy_samples} policy samples per update next to MPPI's")
 
-    for i in range(loop.num_rounds):
-        round_dir = out / f"round_{i:03d}"
+    for i in range(first_round, loop.num_rounds):
+        round_dir = round_folder(out, i)
         round_dir.mkdir()
         policy_path = round_dir / "policy.onnx"
         export_onnx(session.policy, session.spline, policy_path, task)
@@ -297,6 +372,7 @@ def train_command(cfg: Config, out: Path) -> None:
             "fit/loss":             losses[-1].item(),
             "fit/time":             fit_time,
         })
+        save_resume_state(session, out, i + 1)
 
     finish(session, cfg, out)
 
@@ -323,17 +399,24 @@ def main() -> None:
     fit = commands.add_parser("fit", help="fit one round to existing episodes")
     fit.add_argument("--data", nargs="+", required=True,
                      help="episode prefixes, as given to mppi_sim --dataset")
+    train.add_argument("--resume", action="store_true",
+                       help="continue the run at --out after its last finished round, with its own config.yaml")
     for command in (train, fit):
-        command.add_argument("--config", type=Path, default=DEFAULT_PATH, help="settings YAML")
+        command.add_argument("--config", type=Path, default=None,
+                             help="settings YAML (default learning/config.yaml)")
         command.add_argument("--out", type=Path, required=True,
                              help="output folder for the policy and wandb's files")
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
-    if args.command == "train":
-        train_command(cfg, args.out)
+    config_path = args.config or DEFAULT_PATH
+    if args.command == "fit":
+        fit_command(load_config(config_path), args.data, args.out)
+    elif args.resume:
+        if args.config:
+            parser.error("--resume continues with the run's own settings (<out>/config.yaml); drop --config")
+        resume_command(args.out)
     else:
-        fit_command(cfg, args.data, args.out)
+        train_command(config_path, args.out)
 
 
 if __name__ == "__main__":
