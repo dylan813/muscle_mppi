@@ -1,0 +1,273 @@
+default_muscle_quad: &id001
+  FVmax: [1.437479642956496, 1.62933655442851, 1.056029257141833, 1.437479642956496,
+    1.62933655442851, 1.056029257141833, 1.437479642956496, 1.62933655442851, 1.056029257141833,
+    1.437479642956496, 1.62933655442851, 1.056029257141833]
+  act_bandwidth: 20.0
+  kd_sim: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+  lce_max: [1.1423141371571208, 1.4969101535316673, 1.0545047751951921, 1.1423141371571208,
+    1.4969101535316673, 1.0545047751951921, 1.1423141371571208, 1.4969101535316673,
+    1.0545047751951921, 1.1423141371571208, 1.4969101535316673, 1.0545047751951921]
+  lce_min: [0.5560030950606838, 0.5633455655347588, 0.8208696272529062, 0.5560030950606838,
+    0.5633455655347588, 0.8208696272529062, 0.5560030950606838, 0.5633455655347588,
+    0.8208696272529062, 0.5560030950606838, 0.5633455655347588, 0.8208696272529062]
+  pFLmax: [1.014806066005534, 1.3216411098146617, 0.48980652153758725, 1.014806066005534,
+    1.3216411098146617, 0.48980652153758725, 1.014806066005534, 1.3216411098146617,
+    0.48980652153758725, 1.014806066005534, 1.3216411098146617, 0.48980652153758725]
+  peak_force: [149.7, 384.1, 255.1, 149.7, 384.1, 255.1, 149.7, 384.1, 255.1, 149.7,
+    384.1, 255.1]
+  phi_max: [0.9472, 3.3907, -0.9378, 0.9472, 3.3907, -0.9378, 0.9472, 3.3907, -0.9378,
+    0.9472, 3.3907, -0.9378]
+  phi_min: [-0.9472, -1.4708, -2.6227, -0.9472, -1.4708, -2.6227, -0.9472, -1.4708,
+    -2.6227, -0.9472, -1.4708, -2.6227]
+  stiffness: 0.5009623271523203
+  vmax: [4.77, 1.86, 2.8, 4.77, 1.86, 2.8, 4.77, 1.86, 2.8, 4.77, 1.86, 2.8]
+guinea_fowl:
+  cost:
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    joint_vel: 0.0001
+    orientation: 400000.0
+    pos_x: 300.0
+    pos_y: 300.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene_guinea_fowl.xml
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 14
+  phases:
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [1.9, 0.0, 0.37]
+    goal_thresh: 0.2
+    waiting_time: 0
+  sample_type: cubic
+  sim_duration: 30.0
+  spawn_height_offset: 0.05
+in_place:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 300.0
+    pos_y: 300.0
+    pos_z: 1000.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  end_on: duration
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene.xml
+  motor: {damping: implicit}
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.0, 0.0]
+    desired_gait: in_place
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  sample_type: cubic
+  sim_duration: 20.0
+push_down_recovery:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 0.0
+    pos_y: 0.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  end_on: duration
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene.xml
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.0, 0.0]
+    desired_gait: in_place
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  push: {duration: 1.0, interval: 4.0, max_force: 150.0, radius: 0.1, type: down_force}
+  sample_type: cubic
+  sim_duration: 20.0
+push_recovery:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 0.0
+    pos_y: 0.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  end_on: duration
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene.xml
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.0, 0.0]
+    desired_gait: in_place
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  push: {interval: 4.0, max_vel_xy: 1.0, type: horizontal_kick}
+  sample_type: cubic
+  sim_duration: 20.0
+walk:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 300.0
+    pos_y: 300.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  end_on: duration
+  horizon: 40
+  lambda: 0.1
+  model_path: /home/rml/Documents/dylan/muscle_mppi/controllers/common/go2/scene.xml
+  motor: {damping: implicit}
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    gait_path: /home/rml/Documents/dylan/muscle_mppi/analysis/data/mppi_sim/cmaes_feet/gen27/gaits/activation_gait_walk.tsv
+    goal_pos: [5.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  sample_type: cubic
+  sim_duration: 10.0
+walk_octagon:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 300.0
+    pos_y: 300.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene.xml
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.0, 0.0]
+    desired_gait: in_place
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [1.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [2.0, 1.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [2.0, 2.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [1.0, 3.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [0.0, 3.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [-1.0, 2.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [-1.0, 1.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  - cmd_vel: [0.0, 0.0]
+    desired_gait: in_place
+    goal_pos: [0.0, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  sample_type: cubic
+walk_rough:
+  cost:
+    ang_vel: 0.0001
+    gait_ref_weights: [800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800, 800]
+    orientation: 400000.0
+    pos_x: 300.0
+    pos_y: 300.0
+    pos_z: 500.0
+    vel_x: 1.0
+    vel_y: 0.0001
+    vel_z: 0.0001
+  dt: 0.01
+  horizon: 40
+  lambda: 0.1
+  model_path: controllers/common/go2/scene_rough.xml
+  muscle: *id001
+  n_knots: 4
+  n_samples: 30
+  noise_sigma_act: [0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1, 0.06, 0.1, 0.1]
+  num_threads: 0
+  phases:
+  - cmd_vel: [0.3, 0.0]
+    desired_gait: walk
+    goal_pos: [3.2, 0.0, 0.32]
+    goal_thresh: 0.2
+    waiting_time: 0
+  sample_type: cubic
+  sim_duration: 45.0

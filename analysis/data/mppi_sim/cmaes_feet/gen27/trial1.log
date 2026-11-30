@@ -1,0 +1,28 @@
+Task: walk  |  YAML: /home/rml/Documents/dylan/muscle_mppi/analysis/data/mppi_sim/cmaes_feet/gen27/tasks.yaml  |  CSV: /home/rml/Documents/dylan/muscle_mppi/analysis/data/mppi_sim/cmaes_feet/gen27/trial1.csv
+Standing up (4.0 s)...
+Stand-up complete. Body height: 0.294 m
+Motor: bandwidth inf /s (cutoff inf Hz, alpha 1 per step), 1 physics steps of 10 ms per control step, implicit damping
+Running MPPI for 10 convergence solves then logging...
+Converged (avg solve 33.8 ms). Starting trajectory logging.
+[cost] pos=60251.1  orient=   0.6  vel=   1.8  gait=9142.2  | sample_min=69930.1  dt=32.9ms
+[cost] pos=58734.7  orient=  14.0  vel=   2.5  gait=8845.1  | sample_min=68434.5  dt=32.4ms
+[cost] pos=57499.3  orient=  35.7  vel=   0.4  gait=9308.5  | sample_min=67836.0  dt=27.0ms
+[cost] pos=56309.1  orient=  36.1  vel=   0.2  gait=8836.0  | sample_min=65885.1  dt=24.0ms
+[cost] pos=53945.1  orient=  31.0  vel=   1.7  gait=8985.9  | sample_min=63204.0  dt=24.9ms
+[cost] pos=51375.0  orient=  32.5  vel=   2.6  gait=9337.2  | sample_min=61329.2  dt=23.0ms
+[cost] pos=49408.6  orient=   3.4  vel=   0.8  gait=8258.7  | sample_min=58379.2  dt=23.6ms
+[cost] pos=46996.6  orient=  15.6  vel=   0.4  gait=8568.8  | sample_min=56221.0  dt=24.9ms
+[cost] pos=44022.9  orient=   0.3  vel=   0.9  gait=9748.1  | sample_min=53215.5  dt=23.3ms
+[cost] pos=41218.6  orient=  21.0  vel=   2.1  gait=8662.3  | sample_min=50015.8  dt=23.2ms
+[cost] pos=38255.3  orient=  14.9  vel=   2.6  gait=9894.3  | sample_min=48389.9  dt=22.2ms
+[cost] pos=35960.5  orient=   4.7  vel=   0.6  gait=9103.2  | sample_min=45515.6  dt=26.3ms
+[cost] pos=33907.7  orient=   3.8  vel=   1.0  gait=9653.0  | sample_min=44053.6  dt=31.9ms
+[cost] pos=31319.6  orient=   7.3  vel=   0.4  gait=8482.3  | sample_min=40146.8  dt=23.8ms
+[cost] pos=28298.0  orient=  16.8  vel=   2.8  gait=8989.5  | sample_min=37718.8  dt=22.7ms
+[cost] pos=24795.7  orient=  64.6  vel=   0.9  gait=8989.7  | sample_min=34322.7  dt=23.2ms
+[cost] pos=22029.8  orient=   2.1  vel=   1.5  gait=8320.5  | sample_min=30930.8  dt=22.8ms
+[cost] pos=19443.2  orient=  33.1  vel=   1.0  gait=8980.2  | sample_min=28705.5  dt=22.0ms
+[cost] pos=17914.8  orient=  17.4  vel=   1.2  gait=9815.0  | sample_min=28289.4  dt=30.7ms
+[cost] pos=14560.6  orient=   2.8  vel=   2.7  gait=8508.0  | sample_min=23672.8  dt=23.2ms
+Done. Logged to /home/rml/Documents/dylan/muscle_mppi/analysis/data/mppi_sim/cmaes_feet/gen27/trial1.csv and /home/rml/Documents/dylan/muscle_mppi/analysis/data/mppi_sim/cmaes_feet/gen27/trial1_qpos.csv
+Avg MPPI solve: 25.3 ms over 1001 solves
