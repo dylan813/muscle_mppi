@@ -10,12 +10,12 @@ Each call to evaluate(x):
   3. Writes a temp tasks.yaml with the candidate's muscle params and the
      CMA-ES task settings (GOAL_POS, CMD_VEL, SIM_DURATION), pointing each
      walk phase's gait_path at its generated gait
-  4. Runs mppi_sim as a subprocess (it computes the warm start from these
+  4. Runs sync_sim_controller as a subprocess (it computes the warm start from these
      muscle params at startup)
   5. Parses the output CSV and computes the mean per-step cost (FITNESS_TERMS),
      and reports how the evaluation ended (OUTCOMES)
 
-The cost is the controller's own: mppi_sim logs each executed step's
+The cost is the controller's own: sync_sim_controller logs each executed step's
 step_cost() terms (cost_* columns, mppi_locomotion.cpp), so the fitness
 scores exactly what MPPI optimizes, not a reimplementation of it.
 """
@@ -23,16 +23,16 @@ scores exactly what MPPI optimizes, not a reimplementation of it.
 import os
 import sys
 
-# mppi_sim renders its rollout GIF by running analysis/render_gif.py with the
+# sync_sim_controller renders its rollout GIF by running analysis/render_gif.py with the
 # MUSCLE_MPPI_PYTHON interpreter (controllers/common/log.h; python3 if unset).
 # Default it to the Python running this script, which has render_gif.py's
 # packages (muscle env).
 os.environ.setdefault("MUSCLE_MPPI_PYTHON", sys.executable)
 
-# mppi_sim parallelizes its rollout sampling internally via OpenMP
+# sync_sim_controller parallelizes its rollout sampling internally via OpenMP
 # (#pragma omp parallel for in base_mppi.cpp / mppi_locomotion.cpp), which by
 # default spawns one thread per core. Each CMA-ES generation already runs
-# many mppi_sim processes concurrently (one per ProcessPoolExecutor worker),
+# many sync_sim_controller processes concurrently (one per ProcessPoolExecutor worker),
 # so without this, every worker process independently tries to claim all
 # cores and they oversubscribe each other. subprocess.run() below inherits
 # this env, so setting it here covers every entry point (sweep script,
@@ -53,14 +53,14 @@ from gait_generator import generate_gait, source_gait_path
 # ── paths ─────────────────────────────────────────────────────────────────────
 _HERE      = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT  = os.path.abspath(os.path.join(_HERE, ".."))
-MPPI_SIM   = os.path.join(REPO_ROOT, "controllers", "build", "mppi_sim")
+SYNC_SIM_CONTROLLER = os.path.join(REPO_ROOT, "controllers", "build", "sync_sim_controller")
 MODEL_PATH = os.path.join(REPO_ROOT, "controllers", "common", "go2", "scene.xml")
 BASE_YAML  = os.path.join(REPO_ROOT, "controllers", "muscle", "utils", "tasks.yaml")
 
-SIM_TIMEOUT = 120  # seconds before killing a runaway mppi_sim
+SIM_TIMEOUT = 120  # seconds before killing a runaway sync_sim_controller
 
 # Per infeasible phase penalty — must dominate any feasible fitness value so
-# CMA-ES always prefers feasible candidates. mppi_sim is skipped entirely.
+# CMA-ES always prefers feasible candidates. sync_sim_controller is skipped entirely.
 INFEASIBLE_PENALTY_PER_PHASE = 5e4
 
 def _walk_gait_columns():
@@ -82,19 +82,19 @@ MAX_INFEASIBLE_PENALTY = INFEASIBLE_PENALTY_PER_PHASE * N_PHASES
 # (GOAL_POS) is out of reach within SIM_DURATION by design, so a run succeeds
 # by lasting the whole SIM_DURATION without a fall.
 COMPLETED  = "completed"    # ran SIM_DURATION without a fall
-FELL       = "fell"         # mppi_sim reported a fall
+FELL       = "fell"         # sync_sim_controller reported a fall
 INFEASIBLE = "infeasible"   # infeasible gait phases: sim skipped, penalty cost
-FAILED     = "failed"       # gait generation error, mppi_sim error or timeout, or no scorable log
+FAILED     = "failed"       # gait generation error, sync_sim_controller error or timeout, or no scorable log
 OUTCOMES   = (COMPLETED, FELL, INFEASIBLE, FAILED)
 
-# The console line mppi_sim prints when the robot falls (controllers/common/
+# The console line sync_sim_controller prints when the robot falls (controllers/common/
 # harness.h, whose console wording is kept stable for parsers like this one).
 FALL_LINE = "Robot fell at t="
 
 # Discard this many seconds of transient at the start of the log
 TRANSIENT_SECS = 2.0
 
-# step_cost() terms scored, as mppi_sim's CSV columns (weights already applied).
+# step_cost() terms scored, as sync_sim_controller's CSV columns (weights already applied).
 # Left out: cost_ang_vel and cost_gait.
 FITNESS_TERMS = ["cost_pos", "cost_orient", "cost_vel"]
 
@@ -149,7 +149,7 @@ def _write_temp_yaml(base_cfg, muscle_params, phase_gait_paths, tmp_dir):
     - walk.muscle fields updated to muscle_params
     - walk.model_path  set to absolute MODEL_PATH
     - walk.phases[i].gait_path set to phase_gait_paths[i] (absolute), so
-      mppi_sim uses the candidate's gaits instead of generating its own into
+      sync_sim_controller uses the candidate's gaits instead of generating its own into
       the shared gait_gen/activation_gaits/
     - walk run with GOAL_POS, CMD_VEL and SIM_DURATION, ending early only on a fall
     Returns the path to the written yaml.
@@ -163,7 +163,7 @@ def _write_temp_yaml(base_cfg, muscle_params, phase_gait_paths, tmp_dir):
         cfg["default_muscle_quad"][key] = muscle_params[key]
         cfg["walk"]["muscle"][key]      = muscle_params[key]
 
-    # Absolute paths so mppi_sim works from any CWD
+    # Absolute paths so sync_sim_controller works from any CWD
     cfg["walk"]["model_path"] = MODEL_PATH
     for phase, gait_path in zip(cfg["walk"]["phases"], phase_gait_paths):
         phase["gait_path"] = gait_path
@@ -212,7 +212,7 @@ def _prepare_candidate(x, tmp_dir):
 
 def _compute_fitness(csv_path):
     """
-    Parse mppi_sim CSV and compute the mean per-step sum of FITNESS_TERMS, or
+    Parse sync_sim_controller CSV and compute the mean per-step sum of FITNESS_TERMS, or
     None if it has no rows past TRANSIENT_SECS (unreadable, empty, or a fall
     within the transient).
     """
@@ -232,7 +232,7 @@ def _compute_fitness(csv_path):
 def evaluate(x, worker_id=0, verbose=False):
     """
     Evaluate one candidate x = [lce_min, lce_max, pFLmax, FVmax, stiffness]
-    (13D) by running mppi_sim. Returns (cost, outcome): the scalar locomotion
+    (13D) by running sync_sim_controller. Returns (cost, outcome): the scalar locomotion
     cost (lower is better) and how the evaluation ended, one of OUTCOMES.
     """
     with tempfile.TemporaryDirectory(prefix=f"cmaes_w{worker_id}_") as tmp_dir:
@@ -244,7 +244,7 @@ def evaluate(x, worker_id=0, verbose=False):
                 print(f"  [w{worker_id}] gait generation failed: {e}")
             return MAX_INFEASIBLE_PENALTY, FAILED
 
-        # Feasibility pre-check — skip mppi_sim entirely if any phases are infeasible
+        # Feasibility pre-check — skip sync_sim_controller entirely if any phases are infeasible
         if n_inf > 0:
             penalty = INFEASIBLE_PENALTY_PER_PHASE * n_inf
             if verbose:
@@ -255,17 +255,17 @@ def evaluate(x, worker_id=0, verbose=False):
         yaml_path = _write_temp_yaml(base_cfg, muscle_params, phase_gait_paths, tmp_dir)
         csv_path  = os.path.join(tmp_dir, "sim.csv")
 
-        # Run mppi_sim
-        cmd = [MPPI_SIM, "walk", yaml_path, csv_path, "--no-gif"]   # no per-candidate GIF
+        # Run sync_sim_controller
+        cmd = [SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path, "--no-gif"]   # no per-candidate GIF
         try:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=SIM_TIMEOUT
             )
             if result.returncode != 0 and verbose:
-                print(f"  [w{worker_id}] mppi_sim stderr: {result.stderr[-500:]}")
+                print(f"  [w{worker_id}] sync_sim_controller stderr: {result.stderr[-500:]}")
         except subprocess.TimeoutExpired:
             if verbose:
-                print(f"  [w{worker_id}] mppi_sim timed out")
+                print(f"  [w{worker_id}] sync_sim_controller timed out")
             return MAX_INFEASIBLE_PENALTY, FAILED
 
         cost = _compute_fitness(csv_path)
@@ -298,7 +298,7 @@ def evaluate(x, worker_id=0, verbose=False):
 
 def render_rollout(x):
     """
-    Re-run the sim for candidate x and return the rollout GIF mppi_sim renders
+    Re-run the sim for candidate x and return the rollout GIF sync_sim_controller renders
     (analysis/render_gif.py), or None if the candidate is infeasible / the sim
     or render fails. Returned in memory, since tmp_dir is deleted on return.
     """
@@ -315,7 +315,7 @@ def render_rollout(x):
         gif_path  = os.path.join(tmp_dir, "sim.gif")
 
         try:
-            result = subprocess.run([MPPI_SIM, "walk", yaml_path, csv_path],
+            result = subprocess.run([SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path],
                                     capture_output=True, text=True, timeout=SIM_TIMEOUT)
         except subprocess.TimeoutExpired:
             return None

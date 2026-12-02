@@ -71,29 +71,29 @@ cd muscle_mppi/unitree_mujoco/simulate/build
 Terminal 2: Run muscle-inspired torque-level MPPI controller
 ```bash
 cd muscle_mppi/controllers/build
-./muscle_mppi_controller
+./controller
 ```
 
-# Standalone Sims
+# Synchronized Sims
 
-`mppi_sim` (muscle) and `pd_mppi_sim` (PD) run MPPI against a local MuJoCo sim, no DDS needed:
+`sync_sim_controller` (muscle) and `pd_sync_sim_controller` (PD) step MPPI and a local MuJoCo sim in lockstep, no DDS needed:
 ```bash
 cd muscle_mppi/controllers/build
-./mppi_sim                              # task "walk"
-./mppi_sim walk_rough                   # any task in controllers/muscle/utils/tasks.yaml
-./pd_mppi_sim walk                      # tasks in controllers/pd/utils/tasks_pd.yaml
+./sync_sim_controller                   # task "walk"
+./sync_sim_controller walk_rough        # any task in controllers/muscle/utils/tasks.yaml
+./pd_sync_sim_controller walk           # tasks in controllers/pd/utils/tasks_pd.yaml
 ```
 
-Output goes to `analysis/data/mppi_sim/` (or `pd_mppi_sim/`): `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `mppi_sim` by default. A re-run with the same name replaces all three.
+Output goes to `analysis/data/sync_sim/` (or `pd_sync_sim/`): `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `sync_sim` by default. A re-run with the same name replaces all three.
 
 | Flag | Effect |
 |---|---|
-| `--name <run>` | name the output files, e.g. `--name rough/test1` → `analysis/data/mppi_sim/rough/test1.*` |
+| `--name <run>` | name the output files, e.g. `--name rough/test1` → `analysis/data/sync_sim/rough/test1.*` |
 | `--no-gif` | skip the GIF (and delete any old GIF of that name) |
 | `--save <name>` | also copy the run into `analysis/log/trials/<name>/trial_NNN/` |
-| `--dataset <prefix>` | `mppi_sim` only: also write the learned policy's training data, one row per CSV row, to `<prefix>_obs.npy` and `<prefix>_plan.npy` |
+| `--dataset <prefix>` | `sync_sim_controller` only: also write the learned policy's training data, one row per CSV row, to `<prefix>_obs.npy` and `<prefix>_plan.npy` |
 
-Flags go in any order. A third positional argument sets a full output path instead of `--name`: `./mppi_sim walk <yaml> /tmp/x.csv`.
+Flags go in any order. A third positional argument sets a full output path instead of `--name`: `./sync_sim_controller walk <yaml> /tmp/x.csv`.
 
 GIFs are rendered by `analysis/render_gif.py`, which needs `mujoco`, `numpy`, `pyyaml` and `Pillow` (headless EGL by default). To use a specific interpreter, or re-render a run by hand (from the repo root):
 ```bash
@@ -112,8 +112,8 @@ MUJOCO_GL=egl python3 analysis/render_gif.py <qpos.csv> <out.gif> <task>
 
 ```
 analysis/log/trials/<name>/
-  muscle/trial_NNN/{mppi_sim.csv, mppi_sim_qpos.csv, console.log}
-  pd/trial_NNN/{pd_mppi_sim.csv, pd_mppi_sim_qpos.csv, console.log}
+  muscle/trial_NNN/{sync_sim.csv, sync_sim_qpos.csv, console.log}
+  pd/trial_NNN/{pd_sync_sim.csv, pd_sync_sim_qpos.csv, console.log}
   batch_<timestamp>/{batch.log, summary.csv, failed/}
 ```
 
@@ -126,14 +126,14 @@ Plotting scripts are in `analysis/plot/` and save to `analysis/plot/figures/`:
 cd muscle_mppi/analysis/plot
 python3 plot_force_length.py
 python3 plot_force_velocity.py
-python3 plot_walk_leg.py [csv] [name] [--outdir DIR]   # defaults to the latest mppi_sim run
+python3 plot_walk_leg.py [csv] [name] [--outdir DIR]   # defaults to the latest sync_sim_controller run
 ```
 
 # CMA-ES
 
-`muscle_params_opt/` tunes the Hill muscle parameters on the `walk` task with CMA-ES: lce_min, lce_max, pFLmax and FVmax per joint type (hip, thigh, calf; shared by all 4 legs), plus `stiffness`. Each candidate runs `mppi_sim` once and is scored by the controller's own logged cost; candidates whose gait is infeasible skip the sim and get a penalty. `config.yaml` holds the run settings (`run:`) and the starting point, step sizes and bounds (`search:`); the walk settings it overrides (goal, command velocity, duration) are in `objective.py`.
+`muscle_params_opt/` tunes the Hill muscle parameters on the `walk` task with CMA-ES: lce_min, lce_max, pFLmax and FVmax per joint type (hip, thigh, calf; shared by all 4 legs), plus `stiffness`. Each candidate runs `sync_sim_controller` once and is scored by the controller's own logged cost; candidates whose gait is infeasible skip the sim and get a penalty. `config.yaml` holds the run settings (`run:`) and the starting point, step sizes and bounds (`search:`); the walk settings it overrides (goal, command velocity, duration) are in `objective.py`.
 
-Needs a built `controllers/build/mppi_sim` and the `muscle` conda env (`environment.yml`), logged in to wandb.
+Needs a built `controllers/build/sync_sim_controller` and the `muscle` conda env (`environment.yml`), logged in to wandb.
 ```bash
 cd muscle_mppi/muscle_params_opt
 python3 cmaes_walk.py --run-name <name> --results-dir results/<name>                     # new run

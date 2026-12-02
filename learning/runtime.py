@@ -1,10 +1,10 @@
-"""gpc's sample command: one mppi_sim run of a task, with a trained policy's
-samples next to MPPI's, as learning/runtime.yaml sets (needs controllers/build/mppi_sim):
+"""gpc's sample command: one sync_sim_controller run of a task, with a trained policy's
+samples next to MPPI's, as learning/runtime.yaml sets (needs controllers/build/sync_sim_controller):
 
     python -m learning.runtime walk --out analysis/log/learning/<run>/runtime
 
 <out>/<name>.yaml is the task as it ran: the task from runtime.yaml's tasks_yaml,
-with runtime.yaml's policy block and num_threads. mppi_sim writes <out>/<name>.csv,
+with runtime.yaml's policy block and num_threads. sync_sim_controller writes <out>/<name>.csv,
 <name>_qpos.csv and <name>.gif next to it. <name> is --name, else the task.
 """
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from learning.mppi import MPPI_SIM, repo_path, write_task_yaml
+from learning.mppi import SYNC_SIM_CONTROLLER, repo_path, write_task_yaml
 
 SETTINGS = Path(__file__).with_name("runtime.yaml")
 KEYS     = {"tasks_yaml", "num_threads", "policy"}
@@ -37,10 +37,10 @@ def run(task: str, out: Path, name: str) -> None:
                     settings["policy"], settings["num_threads"])
 
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}   # renders the GIF (common/harness.h)
-    cmd = [str(MPPI_SIM), task, str(task_yaml.resolve()), str(csv.resolve())]
+    cmd = [str(SYNC_SIM_CONTROLLER), task, str(task_yaml.resolve()), str(csv.resolve())]
     code = subprocess.run(cmd, env=env).returncode
     if code != 0:
-        raise SystemExit(f"mppi_sim exited with {code}")
+        raise SystemExit(f"sync_sim_controller exited with {code}")
 
 
 def main() -> None:

@@ -133,7 +133,7 @@ public:
         std::copy(s.tau, s.tau + NUM_JOINTS, tau);
     }
 
-    // Analysis only: mppi_sim logs these; the controller never reads them.
+    // Analysis only: sync_sim_controller logs these; the controller never reads them.
     // All refer to the most recent update().
     //
     // Cost of `state`, the state after the executed step, scored as the
@@ -176,7 +176,7 @@ public:
     const RolloutContext& solve_context() const { return solve_; }
     // MPPI's cost of each of n plans (n × horizon × NUM_MUSCLES, laid out as
     // plan()) into out[0..n), rolled out from c as update() rolls out its
-    // samples, on OpenMP's threads. Leaves the controller as it was (landscape_scorer).
+    // samples, on OpenMP's threads. Leaves the controller as it was (cost_metrics).
     void score_plans(const RolloutContext& c, const double* plans, int n, RolloutCost* out);
 
     // Training data for the learned policy (learning/), from the most recent update():
@@ -262,7 +262,7 @@ private:
     // Seeds rollouts — updated each actuate() by hill_compute_torques.
     double real_act_[NUM_MUSCLES] = {};
 
-    // Motor command of the most recent actuate() (logged by mppi_sim).
+    // Motor command of the most recent actuate() (logged by sync_sim_controller).
     double last_tau_[NUM_JOINTS] = {};
 
     // Motor between the Hill model and the robot. real_motor_ is its state on
@@ -283,7 +283,7 @@ private:
     std::vector<mjModel*> thread_models_;
 
     // The activation command that update() issued, i.e. what real_act_ filters
-    // toward (logged by mppi_sim alongside the resulting activation).
+    // toward (logged by sync_sim_controller alongside the resulting activation).
     double last_act_cmd_[NUM_MUSCLES] = {};
 
     // What the most recent update() planned from: every rollout of that solve

@@ -1,8 +1,8 @@
 #pragma once
 
 // What one solve planned from (RolloutContextPD, mppi_locomotion_pd.h) and the
-// plan it chose, one row per solve, as float64 .npy files: pd_mppi_sim
-// --contexts writes them (ContextWriterPD), pd_landscape_scorer reads rows back
+// plan it chose, one row per solve, as float64 .npy files: pd_sync_sim_controller
+// --contexts writes them (ContextWriterPD), pd_cost_metrics reads rows back
 // (ContextReaderPD) and rolls plans out from them exactly as those solves'
 // update() did. The PD mirror of muscle/control/context_files.h.
 //

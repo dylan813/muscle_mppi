@@ -71,7 +71,7 @@ struct TaskPhase {
     // Optional escape hatch: an explicit gait TSV path, overriding desired_gait
     // when non-empty. Used by tooling (e.g. the CMA-ES muscle-parameter sweep in
     // muscle_params_opt/objective.py) that regenerates a gait file per candidate
-    // and needs mppi_sim to load that exact file rather than a canonical one.
+    // and needs sync_sim_controller to load that exact file rather than a canonical one.
     std::string gait_path;
 
     double goal_thresh  = 0.2;
@@ -165,7 +165,7 @@ struct TaskConfigBase {
     double       lambda       = 0.1;
     double       dt           = 0.002;
 
-    // Seconds of MPPI control mppi_sim records after stand-up, before it stops
+    // Seconds of MPPI control sync_sim_controller records after stand-up, before it stops
     // and writes the CSV/qpos log. Bump this for tasks whose phases need more
     // time to complete (e.g. a longer walk distance) than the 10s default covers.
     double       sim_duration = 10.0;
@@ -173,7 +173,7 @@ struct TaskConfigBase {
     // When a run the robot hasn't fallen in ends (TaskEnd): `end_on: success | duration`.
     TaskEnd      end_on       = TaskEnd::Success;
 
-    // World-frame z of the ground under the robot's spawn point. mppi_sim's
+    // World-frame z of the ground under the robot's spawn point. sync_sim_controller's
     // stand-up placement assumes flat ground at z=0 and drops the robot so its
     // lowest foot lands there; set this to the actual terrain/platform height
     // at spawn (e.g. an elevated starting platform) so the robot lands on top

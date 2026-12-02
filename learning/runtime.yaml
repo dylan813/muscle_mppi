@@ -5,7 +5,7 @@
 tasks_yaml: controllers/muscle/utils/tasks.yaml   # where the task comes from; relative to the repo root
 num_threads: 0                 # OpenMP threads for MPPI's rollouts (0: OpenMP's default, all cores)
 
-policy:                        # PolicyParams (controllers/muscle/utils/tasks.h); mppi_sim checks the keys
+policy:                        # PolicyParams (controllers/muscle/utils/tasks.h); sync_sim_controller checks the keys
   path: analysis/log/learning/walk_gen27/policy.onnx   # relative to the repo root
   num_samples: 30              # policy samples per update, next to the task's n_samples
   warm_start: 0.75             # in [0, 1]: flow from noise (0) or from MPPI's plan (1)

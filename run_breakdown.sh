@@ -34,7 +34,7 @@
 #
 # Output layout:
 #   analysis/log/trials/<name>/<condition>/tasks.yaml
-#   analysis/log/trials/<name>/<condition>/muscle/trial_NNN/{mppi_sim.csv,mppi_sim_qpos.csv,console.log}
+#   analysis/log/trials/<name>/<condition>/muscle/trial_NNN/{sync_sim.csv,sync_sim_qpos.csv,console.log}
 #   analysis/log/trials/<name>/<condition>/batch_<timestamp>/{batch.log,summary.csv}
 #
 # Trial indices continue from whatever is already there (see run_trials.sh), so

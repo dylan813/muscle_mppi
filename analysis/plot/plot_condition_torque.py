@@ -39,7 +39,7 @@ figure takes the first N slots in their fixed order, never cycled. The
 bandwidth sweep uses its own three (BW_COLOURS), one per controller in every
 figure.
 
-Torque is the commanded torque logged by mppi_sim (tau_j*), read through
+Torque is the commanded torque logged by sync_sim_controller (tau_j*), read through
 torque_stats.trial_torque() -- not a Hill reconstruction, which would be wrong
 for the ablated models. MuJoCo clamps d->ctrl to the actuator ctrlrange, so
 where a trace runs past the dashed limit line the delivered torque was smaller.

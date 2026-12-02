@@ -434,7 +434,7 @@ def main():
         plt.close(fig_fv)
 
         # Rollout video of this generation's best candidate — unlike the
-        # curve plots above, this re-runs gait generation + mppi_sim +
+        # curve plots above, this re-runs gait generation + sync_sim_controller +
         # MuJoCo rendering (real simulation cost, not free), but rendering
         # every generation (rather than only on new-best) lets you watch
         # gait behavior evolve generation-by-generation in wandb, not just

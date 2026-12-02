@@ -1,31 +1,29 @@
 // MPPI's cost at saved solves, for the landscape toolbox
 // (Toolbox-Cost-Analysis): the cost of any knot values, each turned into a
 // plan as cubic sampling turns its knots into a sample, and rolled out from
-// what one update() of a `pd_mppi_sim --contexts` run planned from. The PD
-// mirror of ../muscle/landscape_scorer.cpp, with the same protocol.
+// what one update() of a `sync_sim_controller --contexts` run planned from.
 //
-//   ./pd_landscape_scorer <task> <yaml> <contexts prefix> <threads>
+//   ./cost_metrics <task> <yaml> <contexts prefix> <threads>
 //
-// <task> and <yaml> must be what the pd_mppi_sim run used: the cost weights,
-// PD gains and gait the contexts were saved under (control/context_files_pd.h);
-// <threads> the OpenMP threads the rollouts run on. The controller is built,
-// and the run's contexts loaded, once.
+// <task> and <yaml> must be what the sync_sim_controller run used: the cost weights,
+// muscle parameters and gait the contexts were saved under
+// (control/context_files.h); <threads> the OpenMP threads the rollouts run on.
+// The controller is built, and the run's contexts loaded, once.
 //
 // Speaks binary over stdin/stdout, in this machine's byte order. Everything
 // the controller prints goes to stderr instead. Each request starts with an
 // int32 Request:
 //   End     (also the end of stdin)
 //   Select  int32 row: score at that CSV row's solve from now on. Reply: int32
-//           K = n_knots × NUM_JOINTS; K float64, the knot values of the plan
+//           K = n_knots × NUM_MUSCLES; K float64, the knot values of the plan
 //           that row's update() chose (knots_from_plan()); float64, MPPI's cost
-//           of that plan itself, which pd_mppi_sim logged as the row's plan_cost
-//   Score   int32 n, then n × K float64 knot values, each [k * NUM_JOINTS + j].
-//           Reply: n float64 costs, MPPILocomotionPD::score_plans() of each
+//           of that plan itself, which sync_sim_controller logged as the row's plan_* columns
+//   Score   int32 n, then n × K float64 knot values, each [k * NUM_MUSCLES + m].
+//           Reply: n float64 costs, MPPILocomotion::score_plans() of each
 //           plan_from_knots(), at the selected row. Needs a Select first.
 //   ScoreTerms  as Score. Reply: int32 T, then per plan T + 2 float64: the cost
 //           (as Score), valid (1; 0 when the rollout went non-finite and the cost
-//           is MPPI's 1e6), and the T cost terms pos, orient, vel, ang_vel, gait,
-//           joint_vel, effort.
+//           is MPPI's 1e6), and the T cost terms pos, orient, vel, ang_vel, gait.
 
 #include <cstdint>
 #include <cstdio>
@@ -36,16 +34,16 @@
 #include <omp.h>
 #include <unistd.h>
 
-#include "control/context_files_pd.h"
-#include "control/mppi_locomotion_pd.h"
+#include "control/context_files.h"
+#include "control/mppi_locomotion.h"
 
 enum class Request : int32_t { End = 0, Select = 1, Score = 2, ScoreTerms = 3 };
 
 // One plan's ScoreTerms reply: cost, valid, then the terms.
-static std::vector<double> terms_reply(const RolloutCostPD& r)
+static std::vector<double> terms_reply(const RolloutCost& r)
 {
-    const CostTermsPD& t = r.terms;
-    return {r.total, r.valid ? 1.0 : 0.0, t.pos, t.orient, t.vel, t.ang_vel, t.gait, t.joint_vel, t.effort};
+    const CostTerms& t = r.terms;
+    return {r.total, r.valid ? 1.0 : 0.0, t.pos, t.orient, t.vel, t.ang_vel, t.gait};
 }
 
 // Read exactly n values of T from stdin; false at the end of stdin.
@@ -82,17 +80,17 @@ int main(int argc, char** argv)
     dup2(STDERR_FILENO, STDOUT_FILENO);
 
     try {
-        MPPILocomotionPD mppi(task_name, yaml);
+        MPPILocomotion mppi(task_name, yaml);
         omp_set_num_threads(threads);
         const TaskConfig& task = mppi.task_ref();
-        const int32_t n_values = task.n_knots * NUM_JOINTS;
-        const int     stride   = task.horizon * NUM_JOINTS;
-        const ContextReaderPD contexts(prefix, task.horizon);
+        const int32_t n_values = task.n_knots * NUM_MUSCLES;
+        const int     stride   = task.horizon * NUM_MUSCLES;
+        const ContextReader contexts(prefix, task.horizon);
 
-        RolloutContextPD context;
+        RolloutContext context;
         bool selected = false;
         std::vector<double> chosen, chosen_knots(n_values), knots, plans, reply;
-        std::vector<RolloutCostPD> results;
+        std::vector<RolloutCost> results;
 
         int32_t request = 0;
         while (read_values(&request, 1)) {
@@ -107,7 +105,7 @@ int main(int argc, char** argv)
                 selected = true;
 
                 mppi.knots_from_plan(chosen.data(), chosen_knots.data());
-                RolloutCostPD chosen_cost;
+                RolloutCost chosen_cost;
                 mppi.score_plans(context, chosen.data(), 1, &chosen_cost);
 
                 write_values(out, &n_values, 1);
@@ -136,11 +134,11 @@ int main(int argc, char** argv)
 
                 reply.clear();
                 if (static_cast<Request>(request) == Request::Score) {
-                    for (const RolloutCostPD& r : results) reply.push_back(r.total);
+                    for (const RolloutCost& r : results) reply.push_back(r.total);
                 } else {
-                    const int32_t n_terms = static_cast<int32_t>(terms_reply(RolloutCostPD{}).size()) - 2;
+                    const int32_t n_terms = static_cast<int32_t>(terms_reply(RolloutCost{}).size()) - 2;
                     write_values(out, &n_terms, 1);
-                    for (const RolloutCostPD& r : results) {
+                    for (const RolloutCost& r : results) {
                         const std::vector<double> row = terms_reply(r);
                         reply.insert(reply.end(), row.begin(), row.end());
                     }
@@ -155,7 +153,7 @@ int main(int argc, char** argv)
             }
         }
     } catch (const std::exception& e) {
-        std::fprintf(stderr, "pd_landscape_scorer: %s\n", e.what());
+        std::fprintf(stderr, "cost_metrics: %s\n", e.what());
         return 1;
     }
     return 0;

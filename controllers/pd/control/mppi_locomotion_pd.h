@@ -128,7 +128,7 @@ public:
         std::copy(s.tau, s.tau + NUM_JOINTS, tau);
     }
 
-    // Analysis only (pd_mppi_sim --contexts, pd_landscape_scorer); the
+    // Analysis only (pd_sync_sim_controller --contexts, pd_cost_metrics); the
     // controller never reads them. All refer to the most recent update().
     //
     // What it rolled every sample out from.
@@ -213,7 +213,7 @@ private:
     // Finish the motor's pending step with the velocity it ended at (state.dq).
     void settle_motor(const RobotState& state);
 
-    // Motor command of the most recent actuate() (logged by pd_mppi_sim).
+    // Motor command of the most recent actuate() (logged by pd_sync_sim_controller).
     double last_tau_[NUM_JOINTS] = {};
 
     // Motor between the PD law and the robot. real_motor_ is its state on the

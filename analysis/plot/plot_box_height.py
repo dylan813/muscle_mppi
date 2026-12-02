@@ -12,7 +12,7 @@ figures from that sweep (written to figures/):
 
 Success comes from each run's own "[phase] task complete." line -- the
 controller's signal, which both variants emit -- rather than either sim's
-early-stop print, which mppi_sim.cpp only gained later (see run_trials.sh).
+early-stop print, which sync_sim_controller.cpp only gained later (see run_trials.sh).
 
 Torque is reconstructed from logged state by torque_stats.py, which in turn
 imports the Hill model and PD law from plot_leg_muscles.py, so these figures,

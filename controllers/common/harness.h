@@ -39,7 +39,7 @@
 // Stand-up procedure
 // ============================================================================
 
-// Stand-up procedure shared by the DDS controller (muscle/mppi_controller.cpp)
+// Stand-up procedure shared by the DDS controller (muscle/controller.cpp)
 // and both standalone sims: a tanh-ramped PD blend from the crouched
 // stand-down pose to the standing pose, following unitree_mujoco's stand_go2.cpp
 // (its stand-down pose, ramp and gains; the standing pose is the gaits' own).
@@ -86,7 +86,7 @@ inline void standup_targets(double t, double& kp, double q_des[NUM_JOINTS])
 // ============================================================================
 
 // MuJoCo "real world" harness pieces shared by the standalone sims
-// (muscle/mppi_sim.cpp, pd/pd_mppi_sim.cpp): model setup, spawn placement,
+// (muscle/sync_sim_controller.cpp, pd/pd_sync_sim_controller.cpp): model setup, spawn placement,
 // running the stand-up, state readout and pushes.
 
 // Fall, as Isaac Lab ends a Go2 velocity-task episode (base_contact:

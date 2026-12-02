@@ -1,7 +1,7 @@
 """
-Render a GIF from a qpos trajectory saved by mppi_sim.
+Render a GIF from a qpos trajectory saved by sync_sim_controller.
 
-mppi_sim also writes a sibling <name>.csv (default mppi_sim.csv), one row per
+sync_sim_controller also writes a sibling <name>.csv (default sync_sim.csv), one row per
 qpos row. This script reads only its push columns (Pusher in
 controllers/common/harness.h), if present, and draws each push as a red arrow:
   horizontal_kick  arrow pointing at the trunk along the kick velocity,
@@ -12,13 +12,13 @@ Usage (from anywhere; the sims call it automatically after each run):
     python3 analysis/render_gif.py [qpos_csv] [output.gif] [task_name] [tasks_yaml]
 
 Defaults:
-    qpos_csv   = analysis/data/mppi_sim/mppi_sim_qpos.csv (mppi_sim's working log)
-    output     = analysis/data/mppi_sim/mppi_sim.gif
+    qpos_csv   = analysis/data/sync_sim/sync_sim_qpos.csv (sync_sim_controller's working log)
+    output     = analysis/data/sync_sim/sync_sim.gif
     task_name  = none -> renders against the flat go2/scene.xml (old behavior)
     tasks_yaml = ../controllers/muscle/utils/tasks.yaml (relative to this script)
 
 task_name must match whichever task the qpos_csv was actually generated from
-(the same name passed to mppi_sim) — its model_path is looked up in
+(the same name passed to sync_sim_controller) — its model_path is looked up in
 tasks_yaml so the render uses the scene the trajectory was actually simulated
 on. Without it, this always renders against the flat scene regardless of the
 data's actual source scene, which silently produces a wrong-looking render
@@ -37,13 +37,13 @@ _DIR                = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL_PATH  = os.path.join(_DIR, "../controllers/common/go2/scene.xml")
 DEFAULT_TASKS_YAML  = os.path.join(_DIR, "../controllers/muscle/utils/tasks.yaml")
 # model_path values inside tasks.yaml are relative to the repo root (the same
-# rule mppi_sim applies, see controllers/common/task_config.h) -- resolve against that,
+# rule sync_sim_controller applies, see controllers/common/task_config.h) -- resolve against that,
 # not this script's dir.
 TASKS_YAML_BASE_DIR = os.path.join(_DIR, "..")
 
-DEFAULT_OUT_DIR     = os.path.join(_DIR, "data", "mppi_sim")
-qpos_path  = sys.argv[1] if len(sys.argv) > 1 else os.path.join(DEFAULT_OUT_DIR, "mppi_sim_qpos.csv")
-gif_path   = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DEFAULT_OUT_DIR, "mppi_sim.gif")
+DEFAULT_OUT_DIR     = os.path.join(_DIR, "data", "sync_sim")
+qpos_path  = sys.argv[1] if len(sys.argv) > 1 else os.path.join(DEFAULT_OUT_DIR, "sync_sim_qpos.csv")
+gif_path   = sys.argv[2] if len(sys.argv) > 2 else os.path.join(DEFAULT_OUT_DIR, "sync_sim.gif")
 task_name  = sys.argv[3] if len(sys.argv) > 3 else None
 tasks_yaml = sys.argv[4] if len(sys.argv) > 4 else DEFAULT_TASKS_YAML
 

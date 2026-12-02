@@ -36,7 +36,7 @@ Other torque metrics are reported for the pick but take no part in choosing it:
   tau_rate_p95    95th percentile of |d tau / dt| (N.m/s)
   over_limit      % of (step, joint) commands outside the actuator ctrlrange
 
-Torque is the commanded torque logged by mppi_sim (tau_j*), read through
+Torque is the commanded torque logged by sync_sim_controller (tau_j*), read through
 torque_stats.trial_torque() — not a Hill reconstruction, which would be wrong
 for the ablated models.
 

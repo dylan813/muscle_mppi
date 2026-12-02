@@ -1,6 +1,6 @@
 """
 Plot per-joint muscle activation and joint velocity for the FR leg during
-the "walk" task, from mppi_sim's output CSV (t, px..qw, roll_deg, dq_j*, act_m*).
+the "walk" task, from sync_sim_controller's output CSV (t, px..qw, roll_deg, dq_j*, act_m*).
 
 Produces two PNGs in figures/ beside this script (or --outdir):
   <name>_activations.png  — agonist/antagonist activation per joint
@@ -104,7 +104,7 @@ def plot_velocities(df: pd.DataFrame, out_dir: str, name: str):
 
 def main():
     default_csv = os.path.join(os.path.dirname(__file__), "..",
-                                "data", "mppi_sim", "mppi_sim.csv")
+                                "data", "sync_sim", "sync_sim.csv")
     default_name = f"walk_{LEG}"
 
     args = sys.argv[1:]

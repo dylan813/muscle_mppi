@@ -1,8 +1,8 @@
-// Trial log saving for the standalone sims (mppi_sim, pd_mppi_sim).
+// Trial log saving for the standalone sims (sync_sim_controller, pd_sync_sim_controller).
 //
 // By default both sims overwrite a single working CSV pair each run
-// (analysis/data/mppi_sim/mppi_sim.csv + _qpos.csv, and the pd_mppi_sim
-// equivalents under analysis/data/pd_mppi_sim/).
+// (analysis/data/sync_sim/sync_sim.csv + _qpos.csv, and the pd_sync_sim_controller
+// equivalents under analysis/data/pd_sync_sim/).
 // That is fine for a one-off look, but destroys the previous run — no good for
 // running the same task N times and analysing the spread.
 //
@@ -13,7 +13,7 @@
 // working unchanged against the latest run.
 //
 // Nothing here touches the positional [task] [yaml] [output.csv] interface —
-// muscle_params_opt/objective.py drives mppi_sim that way and must keep working.
+// muscle_params_opt/objective.py drives sync_sim_controller that way and must keep working.
 
 #pragma once
 

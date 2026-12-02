@@ -1,7 +1,7 @@
 #pragma once
 
 // MPPI's own samples of each update, one row per update, as float64 .npy files:
-// mppi_sim / pd_mppi_sim --samples write them from the controller's
+// sync_sim_controller / pd_sync_sim_controller --samples write them from the controller's
 // record_samples() record, to check the landscape scorer against what MPPI did.
 //
 //   <prefix>_center.npy  (N, n_knots, V)             knot values the samples were drawn around

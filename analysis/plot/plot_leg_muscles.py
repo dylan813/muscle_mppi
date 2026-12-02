@@ -1,10 +1,10 @@
 """
-Plot joint torque output from mppi_sim's CSV pair (<name>.csv with t/dq_j*/act_m*,
+Plot joint torque output from sync_sim_controller's CSV pair (<name>.csv with t/dq_j*/act_m*,
 and <name>_qpos.csv with the full qpos trajectory).
 
 Produces one PNG with all 12 joints stacked vertically (FR, FL, RR, RL x hip, thigh,
 calf), each panel showing the net torque that joint's antagonistic muscle pair
-produces, overlaid with the same joint's torque from the PD baseline (pd_mppi_sim).
+produces, overlaid with the same joint's torque from the PD baseline (pd_sync_sim_controller).
 Each panel is scaled to its own peak; --shared-scale gives every panel of a joint type
 one y-scale instead, so legs compare directly. Traces show the raw commanded torque,
 with the actuator ctrlrange drawn as a dashed reference wherever a trace exceeds it;
@@ -26,7 +26,7 @@ Usage:
   python3 plot_leg_muscles.py [csv_path] [name] [--leg FR] [--task walk]
                               [--yaml PATH] [--model PATH] [--outdir DIR]
 
-  csv_path  defaults to analysis/data/mppi_sim/mppi_sim.csv
+  csv_path  defaults to analysis/data/sync_sim/sync_sim.csv
   name      output filename prefix (default "<task>", or "<task>_<leg>" with --leg)
   --leg     FR | FL | RR | RL   (default: all four)
   --task    task key in tasks.yaml the run was generated from (default "walk")
@@ -46,9 +46,9 @@ import yaml
 _DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.join(_DIR, "..", "..")
 
-DEFAULT_CSV  = os.path.join(_REPO, "analysis", "data", "mppi_sim", "mppi_sim.csv")
+DEFAULT_CSV  = os.path.join(_REPO, "analysis", "data", "sync_sim", "sync_sim.csv")
 DEFAULT_YAML = os.path.join(_REPO, "controllers", "muscle", "utils", "tasks.yaml")
-DEFAULT_PD_CSV  = os.path.join(_REPO, "analysis", "data", "pd_mppi_sim", "pd_mppi_sim.csv")
+DEFAULT_PD_CSV  = os.path.join(_REPO, "analysis", "data", "pd_sync_sim", "pd_sync_sim.csv")
 DEFAULT_PD_YAML = os.path.join(_REPO, "controllers", "pd", "utils", "tasks_pd.yaml")
 # model_path in both yamls is written relative to the repo root.
 _MODEL_BASE  = _REPO
@@ -193,7 +193,7 @@ def load_task(yaml_path, task_name):
 
 def model_joint_info(model_path):
     """Return (qadr, ctrlrange) indexed by actuator-order joint, matching how
-    mppi_sim.cpp resolves qa[j]. ctrlrange is what MuJoCo clamps d->ctrl to, so
+    sync_sim_controller.cpp resolves qa[j]. ctrlrange is what MuJoCo clamps d->ctrl to, so
     it bounds the torque either controller can actually deliver."""
     model = mujoco.MjModel.from_xml_path(model_path)
     qadr = [int(model.jnt_qposadr[model.actuator_trnid[a, 0]])
@@ -329,7 +329,7 @@ def main():
     ap.add_argument("--model", default=None,
                     help="override the model XML (default: task's model_path)")
     ap.add_argument("--pd-csv", default=DEFAULT_PD_CSV,
-                    help="pd_mppi_sim CSV to overlay for comparison")
+                    help="pd_sync_sim_controller CSV to overlay for comparison")
     ap.add_argument("--pd-task", default=None,
                     help="task key in tasks_pd.yaml (default: same as --task)")
     ap.add_argument("--pd-yaml", default=DEFAULT_PD_YAML)
@@ -358,14 +358,14 @@ def main():
     print(f"Loaded {len(df)} rows from {csv_path}")
     print(f"  task '{args.task}'  |  model {model_path}")
 
-    # mppi_sim computes tau from the state read *before* mj_step, then logs the
+    # sync_sim_controller computes tau from the state read *before* mj_step, then logs the
     # post-step q/dq alongside the activation that produced tau. So the torque
     # applied over row k used row k-1's state; shift to reconstruct it, dropping
     # the first row (whose predecessor was never logged).
     t = df["t"].to_numpy()[1:]
     legs = [args.leg] if args.leg else sorted(LEG_OFFSET, key=LEG_OFFSET.get)
 
-    # pd_mppi_sim has the same loop structure and the same one-row log offset,
+    # pd_sync_sim_controller has the same loop structure and the same one-row log offset,
     # but logs q_des instead of activation; its torque is the PD law, not Hill.
     pd_run = None
     pd_csv = os.path.abspath(args.pd_csv)

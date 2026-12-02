@@ -15,7 +15,7 @@ Two choices worth knowing about:
     overwriting the "platform" material's rgba at runtime. scene_guinea_fowl.xml
     is not modified, so anything else rendering that scene is unaffected.
 
-Frame indexing: mppi_sim starts logging once MPPI has converged, so qpos row k
+Frame indexing: sync_sim_controller starts logging once MPPI has converged, so qpos row k
 is sim time t = 0.10 + k*0.01 s. Verified against the CSV's own t column.
 
 Usage:

@@ -27,7 +27,7 @@ public:
     void plan_from_knots(const double* knots, double* plan) const;
     void knots_from_plan(const double* plan, double* knots) const;
 
-    // Recording of each update's MPPI samples (pd_mppi_sim --samples), off until
+    // Recording of each update's MPPI samples (pd_sync_sim_controller --samples), off until
     // record_samples() (cubic sampling only; throws otherwise). After each update():
     //   sample_center()  [n_knots × NUM_JOINTS], trajectory_ at the knot steps the samples were drawn around
     //   sample_noise()   [n_samples × n_knots × NUM_JOINTS] as [(s * n_knots + k) * NUM_JOINTS + j],

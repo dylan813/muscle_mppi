@@ -4,11 +4,11 @@
 // worrying about latency.
 //
 // Run from any directory (e.g. controllers/build/):
-//   ./mppi_sim [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif] [--dataset <prefix>]
+//   ./sync_sim_controller [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif] [--dataset <prefix>]
 //              [--contexts <prefix>] [--samples <prefix>]
-//   ./mppi_sim walk_rough --name rough_test1   # -> analysis/data/mppi_sim/rough_test1.csv/_qpos.csv/.gif
+//   ./sync_sim_controller walk_rough --name rough_test1   # -> analysis/data/sync_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/muscle/utils/tasks.yaml and write to
-// analysis/data/mppi_sim/mppi_sim.csv (created on first run if missing), both
+// analysis/data/sync_sim/sync_sim.csv (created on first run if missing), both
 // resolved against the repo root (common/task_config.h). An explicit [yaml] or
 // [output.csv] is relative to the current directory, as usual.
 //
@@ -32,7 +32,7 @@
 //
 // --contexts <prefix> also writes, one row per CSV row, what that row's update()
 // planned from and the plan it chose, in float64 (control/context_files.h), so
-// landscape_scorer can roll plans out from a row exactly as that update() did.
+// cost_metrics can roll plans out from a row exactly as that update() did.
 // Created and cleared like the --dataset files.
 //
 // --samples <prefix> also writes, one row per CSV row, the samples that row's
@@ -190,11 +190,11 @@ int main(int argc, char** argv)
         };
     }
     spec.default_yaml = kDefaultTasksYaml;
-    spec.default_csv  = repo_path("analysis/data/mppi_sim/mppi_sim.csv");
+    spec.default_csv  = repo_path("analysis/data/sync_sim/sync_sim.csv");
 
     spec.joint_damping = [](const MPPILocomotion& mppi) { return mppi.task_ref().muscle.kd_sim; };
 
-    // Trunk origin (free joint qpos[0:3]), which step_cost() scores, as pd_mppi_sim logs.
+    // Trunk origin (free joint qpos[0:3]), which step_cost() scores, as pd_sync_sim_controller logs.
     spec.log_position = [](const mjModel*, mjData* d, int) -> const double* { return d->qpos; };
 
     spec.extra_header = [](std::ostream& csv) {

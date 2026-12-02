@@ -1,8 +1,8 @@
 #pragma once
 
 // What one solve planned from (RolloutContext, mppi_locomotion.h) and the plan
-// it chose, one row per solve, as float64 .npy files: mppi_sim --contexts
-// writes them (ContextWriter), landscape_scorer reads rows back (ContextReader)
+// it chose, one row per solve, as float64 .npy files: sync_sim_controller --contexts
+// writes them (ContextWriter), cost_metrics reads rows back (ContextReader)
 // and rolls plans out from them exactly as those solves' update() did.
 //
 //   <prefix>_state.npy       (N, 37)                    RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12

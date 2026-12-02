@@ -5,8 +5,8 @@ counterpart: its planner runs inside its own JAX program.
   repo_path()          controllers/common/task_config.h
   KnotSpline           the knot steps and not_a_knot_cubic_spline() of
                        controllers/muscle/control/base_mppi.cpp
-  load_round()         the files mppi_sim --dataset writes (controllers/muscle/mppi_sim.cpp)
-  episodes             running mppi_sim with a policy (gpc's simulate_episode), and
+  load_round()         the files sync_sim_controller --dataset writes (controllers/muscle/sync_sim_controller.cpp)
+  episodes             running sync_sim_controller with a policy (gpc's simulate_episode), and
                        what its runs report
 """
 
@@ -121,7 +121,7 @@ class KnotSpline:
 
     @classmethod
     def from_task(cls, name: str, tasks_yaml: str | Path) -> "KnotSpline":
-        """The knots of an mppi_sim task (controllers/muscle/utils/tasks.yaml):
+        """The knots of a sync_sim_controller task (controllers/muscle/utils/tasks.yaml):
         its horizon and n_knots, which it must sample with (sample_type: cubic)."""
         task = yaml.safe_load(Path(tasks_yaml).read_text())[name]
         sample_type = task.get("sample_type", "normal")   # BaseMPPI's defaults
@@ -152,10 +152,10 @@ class KnotSpline:
         return plans[:, self.steps, :]
 
 
-# ── Dataset files (mppi_sim --dataset) ───────────────────────────────────────
+# ── Dataset files (sync_sim_controller --dataset) ────────────────────────────
 
-OBS_SUFFIX  = "_obs.npy"    # mppi_sim.cpp's Dataset::kObsSuffix
-PLAN_SUFFIX = "_plan.npy"   # mppi_sim.cpp's Dataset::kPlanSuffix
+OBS_SUFFIX  = "_obs.npy"    # sync_sim_controller.cpp's Dataset::kObsSuffix
+PLAN_SUFFIX = "_plan.npy"   # sync_sim_controller.cpp's Dataset::kPlanSuffix
 
 
 def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tensor, list[str]]:
@@ -163,7 +163,7 @@ def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tens
 
     Returns observations [N, OBS_DIM], plans [N, horizon, NUM_MUSCLES] in
     activations (both float32, episodes in order), and the prefixes skipped
-    because they have neither file: mppi_sim writes none for an episode that
+    because they have neither file: sync_sim_controller writes none for an episode that
     falls before logging starts.
     """
     obs, plans, skipped = [], [], []
@@ -193,15 +193,15 @@ def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tens
     return torch.from_numpy(np.concatenate(obs)), torch.from_numpy(np.concatenate(plans)), skipped
 
 
-# ── Episodes (mppi_sim runs; gpc's simulate_episode) ─────────────────────────
+# ── Episodes (sync_sim_controller runs; gpc's simulate_episode) ──────────────
 
-MPPI_SIM = REPO_ROOT / "controllers/build/mppi_sim"
+SYNC_SIM_CONTROLLER = REPO_ROOT / "controllers/build/sync_sim_controller"
 
-# How an episode ended: mppi_sim stops when the robot falls, when the task's
+# How an episode ended: sync_sim_controller stops when the robot falls, when the task's
 # final phase is reached and held, or at the task's sim_duration.
 FELL, GOAL, TIME = "fell", "goal", "time"
 
-# mppi_sim's console lines for the first two (common/harness.h: run_sim),
+# sync_sim_controller's console lines for the first two (common/harness.h: run_sim),
 # worded stably for run_trials.sh.
 FELL_LINE = "Robot fell at t="
 GOAL_LINE = "Task complete at t="
@@ -218,7 +218,7 @@ def write_task_yaml(path: Path, task: str, tasks_yaml: Path, policy: dict, threa
 
 
 def episode_outcome(console: str) -> str:
-    """FELL, GOAL or TIME, from an mppi_sim run's console output."""
+    """FELL, GOAL or TIME, from a sync_sim_controller run's console output."""
     if FELL_LINE in console:
         return FELL
     if GOAL_LINE in console:
@@ -228,21 +228,21 @@ def episode_outcome(console: str) -> str:
 
 def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel: int,
                  gifs: int) -> list[str]:
-    """Run mppi_sim once per prefix, `parallel` at a time, and return how each
+    """Run sync_sim_controller once per prefix, `parallel` at a time, and return how each
     episode ended. Each writes <prefix>.csv, <prefix>_qpos.csv, its --dataset
     files and its console output to <prefix>.log; the first `gifs` also
     render <prefix>.gif. GIFs render with this Python ($MUSCLE_MPPI_PYTHON)."""
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}
 
     def run(index: int, prefix: Path) -> str:
-        cmd = [str(MPPI_SIM), task, str(tasks_yaml), f"{prefix}.csv", "--dataset", str(prefix)]
+        cmd = [str(SYNC_SIM_CONTROLLER), task, str(tasks_yaml), f"{prefix}.csv", "--dataset", str(prefix)]
         if index >= gifs:
             cmd.append("--no-gif")
         log = Path(f"{prefix}.log")
         with log.open("w") as out:
             code = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, env=env).returncode
         if code != 0:
-            raise RuntimeError(f"mppi_sim exited with {code}; see {log}")
+            raise RuntimeError(f"sync_sim_controller exited with {code}; see {log}")
         return episode_outcome(log.read_text())
 
     with ThreadPoolExecutor(parallel) as pool:
@@ -252,7 +252,7 @@ def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel
 def round_costs(prefixes: Sequence[Path]) -> dict[str, float]:
     """gpc's per-round costs (gpc/training.py:365-372), over every logged step of
     every episode: the mean lowest cost among MPPI's samples and among the
-    policy's (mppi_sim's mppi_min, policy_min columns), and the share of steps
+    policy's (sync_sim_controller's mppi_min, policy_min columns), and the share of steps
     where the policy's is lower."""
     steps = pd.concat([pd.read_csv(f"{prefix}.csv", usecols=["mppi_min", "policy_min"])
                        for prefix in prefixes])

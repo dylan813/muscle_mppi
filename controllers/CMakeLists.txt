@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(muscle_mppi_controller)
+project(muscle_mppi)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -DNDEBUG -fPIC")
@@ -26,9 +26,9 @@ add_compile_definitions(MUSCLE_MPPI_ROOT="${MUSCLE_MPPI_ROOT}")
 # Layout: muscle/ (muscle-actuated controller), pd/ (PD-actuated baseline),
 # common/ (code shared by both).
 
-# --- Quadruped locomotion controller ---
-add_executable(muscle_mppi_controller
-    muscle/mppi_controller.cpp
+# --- Real-time controller over DDS (unitree_mujoco on this PC, or the Go2) ---
+add_executable(controller
+    muscle/controller.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
@@ -36,11 +36,11 @@ add_executable(muscle_mppi_controller
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
-target_link_libraries(muscle_mppi_controller ${COMMON_LIBS} onnxruntime::onnxruntime)
+target_link_libraries(controller ${COMMON_LIBS} onnxruntime::onnxruntime)
 
-# --- Standalone MuJoCo simulation test (no DDS, no real-time constraint) ---
-add_executable(mppi_sim
-    muscle/mppi_sim.cpp
+# --- Controller and MuJoCo sim stepped in lockstep (no DDS, no real-time constraint) ---
+add_executable(sync_sim_controller
+    muscle/sync_sim_controller.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
@@ -48,11 +48,11 @@ add_executable(mppi_sim
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
-target_link_libraries(mppi_sim ${COMMON_LIBS} onnxruntime::onnxruntime)
+target_link_libraries(sync_sim_controller ${COMMON_LIBS} onnxruntime::onnxruntime)
 
-# --- MPPI's cost at one saved solve, for the landscape toolbox (reads mppi_sim --contexts) ---
-add_executable(landscape_scorer
-    muscle/landscape_scorer.cpp
+# --- MPPI's cost at one saved solve, for the landscape toolbox (reads sync_sim_controller --contexts) ---
+add_executable(cost_metrics
+    muscle/cost_metrics.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
@@ -60,25 +60,25 @@ add_executable(landscape_scorer
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
-target_link_libraries(landscape_scorer mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)
+target_link_libraries(cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)
 
-# --- PD-actuated standalone MuJoCo simulation test (mirrors mppi_sim, but ---
-# --- with direct joint-space PD control instead of the muscle model)     ---
-add_executable(pd_mppi_sim
-    pd/pd_mppi_sim.cpp
+# --- PD-actuated lockstep sim (mirrors sync_sim_controller, but with ---
+# --- direct joint-space PD control instead of the muscle model)      ---
+add_executable(pd_sync_sim_controller
+    pd/pd_sync_sim_controller.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )
-target_link_libraries(pd_mppi_sim ${COMMON_LIBS})
+target_link_libraries(pd_sync_sim_controller ${COMMON_LIBS})
 
-# --- PD MPPI's cost at one saved solve, for the landscape toolbox (reads pd_mppi_sim --contexts) ---
-add_executable(pd_landscape_scorer
-    pd/pd_landscape_scorer.cpp
+# --- PD MPPI's cost at one saved solve, for the landscape toolbox (reads pd_sync_sim_controller --contexts) ---
+add_executable(pd_cost_metrics
+    pd/pd_cost_metrics.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )
-target_link_libraries(pd_landscape_scorer mujoco yaml-cpp pthread OpenMP::OpenMP_CXX)
+target_link_libraries(pd_cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX)

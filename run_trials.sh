@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Batch trial runner for mppi_sim (muscle-actuated) and pd_mppi_sim (PD-actuated).
+# Batch trial runner for sync_sim_controller (muscle-actuated) and pd_sync_sim_controller (PD-actuated).
 #
 # Both sims already accumulate their CSVs under analysis/log/trials/<name>/trial_NNN/
 # via their own --save flag (see README "Saving Trials"). What they do NOT keep is
@@ -26,8 +26,8 @@
 # --no-gif still deletes the sims' working GIF under analysis/data/.
 #
 # Output layout:
-#   analysis/log/trials/<name>/muscle/trial_NNN/{mppi_sim.csv,mppi_sim_qpos.csv,console.log}
-#   analysis/log/trials/<name>/pd/trial_NNN/{pd_mppi_sim.csv,pd_mppi_sim_qpos.csv,console.log}
+#   analysis/log/trials/<name>/muscle/trial_NNN/{sync_sim.csv,sync_sim_qpos.csv,console.log}
+#   analysis/log/trials/<name>/pd/trial_NNN/{pd_sync_sim.csv,pd_sync_sim_qpos.csv,console.log}
 #   analysis/log/trials/<name>/batch_<timestamp>/{batch.log,summary.csv,failed/}
 #
 # Trial indices continue from whatever is already there, so re-running this adds
@@ -75,7 +75,7 @@ done
 [[ "$N_RUNS" =~ ^[0-9]+$ && "$N_RUNS" -gt 0 ]] || { echo "-n needs a positive integer" >&2; exit 1; }
 [[ "$BATCH_NAME" == *".."* ]] && { echo "--name must not contain '..'" >&2; exit 1; }
 
-for bin in mppi_sim pd_mppi_sim; do
+for bin in sync_sim_controller pd_sync_sim_controller; do
     [[ -x "$BUILD_DIR/$bin" ]] || { echo "Missing $BUILD_DIR/$bin — build first (see README)." >&2; exit 1; }
 done
 
@@ -115,8 +115,8 @@ GIT_DIRTY=""
     echo "muscle batch   : $RUN_MUSCLE   (yaml $MUSCLE_YAML)"
     echo "pd batch       : $RUN_PD   (yaml $PD_YAML)"
     echo "git            : $GIT_REV$GIT_DIRTY"
-    echo "mppi_sim       : $(date -Is -r "$BUILD_DIR/mppi_sim")  sha256 $(sha256sum "$BUILD_DIR/mppi_sim" | cut -c1-16)"
-    echo "pd_mppi_sim    : $(date -Is -r "$BUILD_DIR/pd_mppi_sim")  sha256 $(sha256sum "$BUILD_DIR/pd_mppi_sim" | cut -c1-16)"
+    echo "muscle binary  : $(date -Is -r "$BUILD_DIR/sync_sim_controller")  sha256 $(sha256sum "$BUILD_DIR/sync_sim_controller" | cut -c1-16)"
+    echo "pd binary      : $(date -Is -r "$BUILD_DIR/pd_sync_sim_controller")  sha256 $(sha256sum "$BUILD_DIR/pd_sync_sim_controller" | cut -c1-16)"
     echo
 } > "$BATCH_LOG"
 cat "$BATCH_LOG"
@@ -165,7 +165,7 @@ run_one() {
     #    both mppi_locomotion.cpp and mppi_locomotion_pd.cpp) the moment the
     #    final phase's dwell gate passes.
     #  * "Task complete at t=..." comes from the SIM's early-stop, and carries
-    #    the sim time. Both sims have it now; mppi_sim.cpp did not until
+    #    the sim time. Both sims have it now; sync_sim_controller.cpp did not until
     #    MPPILocomotion gained a task_success() accessor, so trials logged
     #    before that show reached_goal=1 with an empty early_stop_t. Scoring
     #    success off the timestamp alone silently reported every one of those
@@ -231,8 +231,8 @@ run_batch() {
 }
 
 BATCH_START="$(date +%s)"
-if (( RUN_MUSCLE && !ABORT )); then run_batch muscle mppi_sim    "$MUSCLE_YAML" mppi_sim;    fi
-if (( RUN_PD     && !ABORT )); then run_batch pd     pd_mppi_sim "$PD_YAML"     pd_mppi_sim; fi
+if (( RUN_MUSCLE && !ABORT )); then run_batch muscle sync_sim_controller    "$MUSCLE_YAML" sync_sim;    fi
+if (( RUN_PD     && !ABORT )); then run_batch pd     pd_sync_sim_controller "$PD_YAML"     pd_sync_sim; fi
 BATCH_END="$(date +%s)"
 
 say ""

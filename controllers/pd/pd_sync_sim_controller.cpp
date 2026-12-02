@@ -1,17 +1,17 @@
 // Standalone MuJoCo simulation test for MPPILocomotionPD (direct joint-space
-// PD actuation — the PD-actuated mirror of ../muscle/mppi_sim.cpp, which drives the
+// PD actuation — the PD-actuated mirror of ../muscle/sync_sim_controller.cpp, which drives the
 // muscle-actuated MPPILocomotion instead).
 // No DDS, no real-time constraint — MPPI runs as fast as possible against a
 // local mjData simulation. Useful for verifying the controller works before
 // worrying about latency.
 //
 // Run from any directory (e.g. controllers/build/):
-//   ./pd_mppi_sim [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif]
+//   ./pd_sync_sim_controller [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif]
 //                 [--contexts <prefix>] [--samples <prefix>]
-//   ./pd_mppi_sim walk_rough --name rough_test1   # -> analysis/data/pd_mppi_sim/rough_test1.csv/_qpos.csv/.gif
+//   ./pd_sync_sim_controller walk_rough --name rough_test1   # -> analysis/data/pd_sync_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/pd/utils/tasks_pd.yaml and write to
-// analysis/data/pd_mppi_sim/pd_mppi_sim.csv (a dedicated output directory,
-// mirroring analysis/data/mppi_sim/ for the muscle-actuated mppi_sim binary,
+// analysis/data/pd_sync_sim/pd_sync_sim.csv (a dedicated output directory,
+// mirroring analysis/data/sync_sim/ for the muscle-actuated sync_sim_controller binary,
 // created on first run if missing), both resolved against the repo root
 // (common/task_config.h). An explicit [yaml] or [output.csv] is relative to the
 // current directory, as usual.
@@ -27,7 +27,7 @@
 //
 // --contexts <prefix> also writes, one row per CSV row, what that row's update()
 // planned from and the plan it chose, in float64 (control/context_files_pd.h),
-// so pd_landscape_scorer can roll plans out from a row exactly as that update()
+// so pd_cost_metrics can roll plans out from a row exactly as that update()
 // did. Created, with any missing folders, when the first row is logged; the
 // prefix's old files are deleted first, at startup. <prefix> is relative to
 // the current directory, like [output.csv].
@@ -80,7 +80,7 @@
 
 // Moves argv into rest, except `<flag> <prefix>` (or `<flag>=<prefix>`), which
 // goes to prefix, so run_sim() never sees it. Returns false if the prefix is
-// missing. (As ../muscle/mppi_sim.cpp.)
+// missing. (As ../muscle/sync_sim_controller.cpp.)
 static bool take_prefix_arg(int argc, char** argv, const std::string& flag, std::vector<char*>& rest,
                             std::string& prefix)
 {
@@ -170,7 +170,7 @@ int main(int argc, char** argv)
         };
     }
     spec.default_yaml = kDefaultTasksPdYaml;
-    spec.default_csv  = repo_path("analysis/data/pd_mppi_sim/pd_mppi_sim.csv");
+    spec.default_csv  = repo_path("analysis/data/pd_sync_sim/pd_sync_sim.csv");
 
     spec.joint_damping = [](const MPPILocomotionPD& mppi) { return mppi.task_ref().pd.joint_damping; };
 

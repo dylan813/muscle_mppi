@@ -307,7 +307,7 @@ walk_octagon:
 # platform A and must cross the gap to land on platform B at the same
 # elevation -- a pure horizontal negotiation task, no climbing involved.
 #
-# spawn_height_offset must match the platform height (0.05 here) so mppi_sim
+# spawn_height_offset must match the platform height (0.05 here) so sync_sim_controller
 # lands the robot on top of platform A instead of at z=0; goal_pos z is
 # likewise 0.370 (0.320 standing base height + 0.05 elevation), since the
 # robot never returns to the floor. When changing the platform height in the

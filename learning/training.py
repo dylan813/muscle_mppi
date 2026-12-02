@@ -5,8 +5,8 @@
   fitting       fit_policy, fit_round (gpc's jit_fit), the optimizer
   checkpoints   gpc's rule
   logging       to wandb, as muscle_params_opt/cmaes_walk.py does
-  commands      train: gpc's train(), rounds of mppi_sim episodes with the
-                current policy, each round fitted (needs controllers/build/mppi_sim):
+  commands      train: gpc's train(), rounds of sync_sim_controller episodes with the
+                current policy, each round fitted (needs controllers/build/sync_sim_controller):
 
                   python -m learning.training train --out analysis/log/gpc/<run>
 
@@ -15,9 +15,9 @@
 
                   python -m learning.training train --out analysis/log/gpc/<run> --resume
 
-                fit: one round, fitted to existing episodes (mppi_sim --dataset):
+                fit: one round, fitted to existing episodes (sync_sim_controller --dataset):
 
-                  python -m learning.training fit --data analysis/data/mppi_sim/mppi_sim --out analysis/log/gpc/<run>
+                  python -m learning.training fit --data analysis/data/sync_sim/sync_sim --out analysis/log/gpc/<run>
 
 Settings come from --config (default learning/train.yaml). MPPI's plans are
 converted to the task's knots (mppi.KnotSpline). The policy is saved to
@@ -318,7 +318,7 @@ def save_resume_state(session: Session, out: Path, next_round: int) -> None:
 
 def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> None:
     """gpc's train() (gpc/training.py:436-475), from first_round on. Each round
-    collects episodes_per_round mppi_sim episodes with the current policy's
+    collects episodes_per_round sync_sim_controller episodes with the current policy's
     samples next to MPPI's (round 0: the untrained network), fits the policy to
     that round's data only, checkpoints by gpc's rule, and logs gpc's metrics
     plus how many episodes fell or reached the goal and how many rows they
@@ -378,7 +378,7 @@ def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> No
 
 
 def fit_command(cfg: Config, data: list[str], out: Path) -> None:
-    """One round, fitted to existing episodes (mppi_sim --dataset prefixes)."""
+    """One round, fitted to existing episodes (sync_sim_controller --dataset prefixes)."""
     session = set_up(cfg, out, {"data": data})
     obs, plans, skipped = load_round(data)
     if skipped:
@@ -395,10 +395,10 @@ def fit_command(cfg: Config, data: list[str], out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the flow-matching policy (learning/).")
     commands = parser.add_subparsers(dest="command", required=True)
-    train = commands.add_parser("train", help="gpc's training loop: rounds of mppi_sim episodes, each fitted")
+    train = commands.add_parser("train", help="gpc's training loop: rounds of sync_sim_controller episodes, each fitted")
     fit = commands.add_parser("fit", help="fit one round to existing episodes")
     fit.add_argument("--data", nargs="+", required=True,
-                     help="episode prefixes, as given to mppi_sim --dataset")
+                     help="episode prefixes, as given to sync_sim_controller --dataset")
     train.add_argument("--resume", action="store_true",
                        help="continue the run at --out after its last finished round, with its own train.yaml")
     for command in (train, fit):

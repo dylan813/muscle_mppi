@@ -134,7 +134,7 @@ BaseMPPIPD::BaseMPPIPD(const TaskConfig& task)
     // compiled default, so that assignment is itself a no-op; the real effect
     // is that o_solimp/o_friction (left unset, as RTWholeBodyMPPI leaves them)
     // fall back to global defaults, discarding go2.xml's per-geom foot tuning
-    // for planning purposes. Deliberately NOT applied to pd_mppi_sim.cpp's
+    // for planning purposes. Deliberately NOT applied to pd_sync_sim_controller.cpp's
     // separate "real world" model — RTWholeBodyMPPI's own real-world stepper
     // (interface/simulator.py:51) leaves this commented out, so only the
     // planner sees it. NOTE: the muscle variant (muscle/control/base_mppi.cpp) does
@@ -145,7 +145,7 @@ BaseMPPIPD::BaseMPPIPD(const TaskConfig& task)
 
     // Pyramidal friction cones for the planner only, matching RTWholeBodyMPPI:
     // its planner loads go1_scene_mppi_pyr.xml (cone="pyramidal") while its
-    // simulator loads go1_scene_mppi.xml (cone="elliptic"). pd_mppi_sim's "real
+    // simulator loads go1_scene_mppi.xml (cone="elliptic"). pd_sync_sim_controller's "real
     // world" model keeps go2.xml's elliptic cone, as their simulator does.
     model_->opt.cone = mjCONE_PYRAMIDAL;
 

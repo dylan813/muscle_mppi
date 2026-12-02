@@ -24,7 +24,7 @@
     <!-- Two flat platforms of equal height (top z=0.06) with a 0.25m gap
          between them (x in [0.8, 1.05]). The robot spawns on platform A at
          world x=0 and must cross the gap to land on platform B at the same
-         elevation. mppi_sim's spawn placement needs
+         elevation. sync_sim_controller's spawn placement needs
          task.spawn_height_offset=0.06 (see tasks.yaml) to land the robot on
          top of platform A instead of at z=0. -->
     <geom name="guinea_fowl_platform_a" type="box" pos="0.15 0.0 0.04" size="0.65 0.5 0.04" material="platform" />
