@@ -22,6 +22,17 @@ public:
     void plan_from_knots(const double* knots, double* plan) const;
     void knots_from_plan(const double* plan, double* knots) const;
 
+    // Recording of each update's MPPI samples (mppi_sim --samples), off until
+    // record_samples() (cubic sampling only; throws otherwise). After each update():
+    //   sample_center()  [n_knots × NUM_MUSCLES], trajectory_ at the knot steps the samples were drawn around
+    //   sample_noise()   [n_samples × n_knots × NUM_MUSCLES] as [(s * n_knots + k) * NUM_MUSCLES + m],
+    //                    the noise sample_actions_cubic() added at each knot
+    //   sample_costs()   MPPI's cost of each sample, the first n_samples entries
+    void record_samples();
+    const std::vector<double>& sample_center() const { return sample_center_; }
+    const std::vector<double>& sample_noise()  const { return sample_noise_; }
+    const double*              sample_costs()  const { return costs_.data(); }
+
 protected:
     // MPPI's cost of sample s (row s of actions_), rolled out from what the
     // update in progress plans from, which the subclass holds.
@@ -51,6 +62,9 @@ protected:
     // Knot timesteps (0..horizon-1) used by sample_actions_cubic() when
     // task_.sample_type == "cubic". Built once in the constructor.
     std::vector<double> knot_x_;
+
+    bool                recording_ = false;          // record_samples()
+    std::vector<double> sample_center_, sample_noise_;
 
     // Actuator → MuJoCo DOF addresses (built from the model — no hardcoded mapping)
     int  act_qpos_adr_[NUM_JOINTS] = {};

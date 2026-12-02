@@ -43,6 +43,14 @@ struct CostTerms {
     }
 };
 
+// One rollout's cost: total is MPPI's (1e6 when the sum isn't finite; valid is
+// then false), terms the same sum split by term (non-finite when invalid).
+struct RolloutCost {
+    double    total = 0.0;
+    bool      valid = true;
+    CostTerms terms;
+};
+
 // Everything a rollout reads besides the plan it scores: the state and
 // actuator state it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
@@ -167,9 +175,9 @@ public:
     // What the most recent update() rolled every sample out from.
     const RolloutContext& solve_context() const { return solve_; }
     // MPPI's cost of each of n plans (n × horizon × NUM_MUSCLES, laid out as
-    // plan()), rolled out from c as update() rolls out its samples, on OpenMP's
-    // threads. Leaves the controller as it was (landscape_scorer).
-    void score_plans(const RolloutContext& c, const double* plans, int n, double* costs);
+    // plan()) into out[0..n), rolled out from c as update() rolls out its
+    // samples, on OpenMP's threads. Leaves the controller as it was (landscape_scorer).
+    void score_plans(const RolloutContext& c, const double* plans, int n, RolloutCost* out);
 
     // Training data for the learned policy (learning/), from the most recent update():
     //   observation()  y at the state it planned from (control/observation.h)
@@ -181,10 +189,9 @@ public:
 private:
     double rollout(int s) override;   // sample s, from solve_
 
-    // Roll plan (horizon × NUM_MUSCLES) out on d from c. Returns MPPI's cost of
-    // it, summed over the horizon (1e6 if that isn't finite); terms gets the
-    // same sum split by term.
-    double rollout_plan(mjData* d, const double* plan, const RolloutContext& c, CostTerms& terms);
+    // Roll plan (horizon × NUM_MUSCLES) out on d from c: MPPI's cost of it,
+    // summed over the horizon.
+    RolloutCost rollout_plan(mjData* d, const double* plan, const RolloutContext& c);
 
     // The policy's samples, rows n_samples onward of actions_, made in two parts
     // so update() can make them while MPPI's own samples roll out:

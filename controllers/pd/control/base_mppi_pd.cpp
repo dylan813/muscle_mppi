@@ -231,12 +231,16 @@ void BaseMPPIPD::sample_actions_cubic() {
     std::vector<double> knot_y(K);
     std::vector<double> yt(H);
 
+    if (recording_) knots_from_plan(trajectory_.data(), sample_center_.data());
+
     for (int s = 0; s < task_.n_samples; ++s) {
         for (int j = 0; j < NUM_JOINTS; ++j) {
             const double sigma = task_.noise_sigma_act[j];
             for (int k = 0; k < K; ++k) {
                 const int t_idx = static_cast<int>(knot_x_[k]);
-                knot_y[k] = trajectory_[t_idx * NUM_JOINTS + j] + sigma * normal_(rng_);
+                const double noise = sigma * normal_(rng_);
+                if (recording_) sample_noise_[(s * K + k) * NUM_JOINTS + j] = noise;
+                knot_y[k] = trajectory_[t_idx * NUM_JOINTS + j] + noise;
             }
             not_a_knot_cubic_spline(knot_x_, knot_y, yt.data(), H);
             for (int t = 0; t < H; ++t) {
@@ -245,6 +249,16 @@ void BaseMPPIPD::sample_actions_cubic() {
             }
         }
     }
+}
+
+void BaseMPPIPD::record_samples()
+{
+    if (knot_x_.empty()) throw std::runtime_error("record_samples: the task's sample_type is not \"cubic\"");
+
+    const int K = task_.n_knots;
+    sample_center_.assign(K * NUM_JOINTS, 0.0);
+    sample_noise_.assign(task_.n_samples * K * NUM_JOINTS, 0.0);
+    recording_ = true;
 }
 
 void BaseMPPIPD::plan_from_knots(const double* knots, double* plan) const

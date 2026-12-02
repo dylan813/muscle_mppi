@@ -145,10 +145,12 @@ void MPPILocomotion::apply_phase_noise()
 double MPPILocomotion::rollout(int s)
 {
     const int stride = task_.horizon * NUM_MUSCLES;
-    return rollout_plan(data_[s], &actions_[s * stride], solve_, sample_terms_[s]);
+    const RolloutCost cost = rollout_plan(data_[s], &actions_[s * stride], solve_);
+    sample_terms_[s] = cost.terms;
+    return cost.total;
 }
 
-double MPPILocomotion::rollout_plan(mjData* d, const double* plan, const RolloutContext& c, CostTerms& terms)
+RolloutCost MPPILocomotion::rollout_plan(mjData* d, const double* plan, const RolloutContext& c)
 {
     set_mj_state(d, c.state);
 
@@ -157,7 +159,7 @@ double MPPILocomotion::rollout_plan(mjData* d, const double* plan, const Rollout
     MotorState motor = c.motor;
 
     double total_cost = 0.0;
-    terms = CostTerms{};
+    CostTerms terms;
 
     for (int t = 0; t < task_.horizon; ++t) {
         step_model(d, &plan[t * NUM_MUSCLES], activation, motor);
@@ -168,7 +170,8 @@ double MPPILocomotion::rollout_plan(mjData* d, const double* plan, const Rollout
         terms      += step;
     }
 
-    return std::isfinite(total_cost) ? total_cost : 1e6;
+    const bool valid = std::isfinite(total_cost);
+    return {valid ? total_cost : 1e6, valid, terms};
 }
 
 void MPPILocomotion::step_model(mjData* d, const double act_cmd[NUM_MUSCLES],
@@ -317,12 +320,10 @@ CostTerms MPPILocomotion::executed_cost(const RobotState& state)
 
 CostTerms MPPILocomotion::plan_cost()
 {
-    CostTerms terms;
-    rollout_plan(data_[total_samples()], trajectory_.data(), solve_, terms);
-    return terms;
+    return rollout_plan(data_[total_samples()], trajectory_.data(), solve_).terms;
 }
 
-void MPPILocomotion::score_plans(const RolloutContext& c, const double* plans, int n, double* costs)
+void MPPILocomotion::score_plans(const RolloutContext& c, const double* plans, int n, RolloutCost* out)
 {
     const int stride = task_.horizon * NUM_MUSCLES;
     if (c.gait_ref.size() != static_cast<size_t>(stride))
@@ -336,10 +337,7 @@ void MPPILocomotion::score_plans(const RolloutContext& c, const double* plans, i
     {
         mjData* d = mj_makeData(model_);
         #pragma omp for schedule(dynamic)
-        for (int i = 0; i < n; ++i) {
-            CostTerms terms;
-            costs[i] = rollout_plan(d, plans + i * stride, c, terms);
-        }
+        for (int i = 0; i < n; ++i) out[i] = rollout_plan(d, plans + i * stride, c);
         mj_deleteData(d);
     }
 }

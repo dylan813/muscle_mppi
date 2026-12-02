@@ -369,6 +369,10 @@ struct SimSpec {
     // timed solve, so a hook may run rollouts without inflating solve_ms.
     std::function<void(std::ostream&)>                                 extra_header;
     std::function<void(std::ostream&, Controller&, const RobotState&)> extra_row;
+
+    // Optional: called once on the built controller, before the sim model
+    // loads. Returning false (after printing why) stops the run with exit code 1.
+    std::function<bool(Controller&)> prepare;
 };
 
 // Standalone MuJoCo simulation around an MPPI controller. No DDS, no real-time
@@ -439,6 +443,7 @@ int run_sim(int argc, char** argv, const SimSpec<Controller>& spec)
 
     // ── load MPPI (also loads the model internally) ──────────────────────────
     Controller mppi(task_name, yaml_path);
+    if (spec.prepare && !spec.prepare(mppi)) return 1;
 
     // ── load a separate sim model/data ───────────────────────────────────────
     const auto& task = mppi.task_ref();

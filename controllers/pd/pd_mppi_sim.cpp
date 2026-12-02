@@ -7,7 +7,7 @@
 //
 // Run from any directory (e.g. controllers/build/):
 //   ./pd_mppi_sim [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif]
-//                 [--contexts <prefix>]
+//                 [--contexts <prefix>] [--samples <prefix>]
 //   ./pd_mppi_sim walk_rough --name rough_test1   # -> analysis/data/pd_mppi_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/pd/utils/tasks_pd.yaml and write to
 // analysis/data/pd_mppi_sim/pd_mppi_sim.csv (a dedicated output directory,
@@ -31,6 +31,11 @@
 // did. Created, with any missing folders, when the first row is logged; the
 // prefix's old files are deleted first, at startup. <prefix> is relative to
 // the current directory, like [output.csv].
+//
+// --samples <prefix> also writes, one row per CSV row, the samples that row's
+// update() drew and their costs (common/sample_files.h), to check the scorer
+// against them. Needs cubic sampling, checked before the run starts. Created
+// and cleared like the --contexts files.
 //
 // Output CSV columns:
 //   t, px, py, pz, vx, vy, vz, qw, roll_deg, wx, wy, wz, dq_j0..dq_j{NUM_JOINTS-1},
@@ -71,6 +76,7 @@
 #include "control/context_files_pd.h"
 #include "control/mppi_locomotion_pd.h"
 #include "../common/harness.h"
+#include "../common/sample_files.h"
 
 // Moves argv into rest, except `<flag> <prefix>` (or `<flag>=<prefix>`), which
 // goes to prefix, so run_sim() never sees it. Returns false if the prefix is
@@ -138,13 +144,31 @@ static void create_folders(const std::string& prefix)
 
 int main(int argc, char** argv)
 {
-    std::vector<char*> args;
-    std::string contexts_prefix;
-    if (!take_prefix_arg(argc, argv, "--contexts", args, contexts_prefix)) return 1;
+    std::vector<char*> without_contexts, args;
+    std::string contexts_prefix, samples_prefix;
+    if (!take_prefix_arg(argc, argv, "--contexts", without_contexts, contexts_prefix)) return 1;
+    if (!take_prefix_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
+                         args, samples_prefix))
+        return 1;
     std::unique_ptr<ContextWriterPD> contexts;
+    std::unique_ptr<SampleWriter>    samples;
     if (!contexts_prefix.empty()) remove_files(contexts_prefix, context_file_suffixes());
+    if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
     SimSpec<MPPILocomotionPD> spec;
+
+    if (!samples_prefix.empty()) {
+        spec.prepare = [](MPPILocomotionPD& mppi) {
+            const TaskConfig& task = mppi.task_ref();
+            if (task.sample_type != "cubic") {
+                std::fprintf(stderr, "--samples needs sample_type \"cubic\"; the task has \"%s\"\n",
+                             task.sample_type.c_str());
+                return false;
+            }
+            mppi.record_samples();
+            return true;
+        };
+    }
     spec.default_yaml = kDefaultTasksPdYaml;
     spec.default_csv  = repo_path("analysis/data/pd_mppi_sim/pd_mppi_sim.csv");
 
@@ -160,8 +184,8 @@ int main(int argc, char** argv)
         for (int j = 0; j < NUM_JOINTS; ++j) csv << ",tau_applied_j" << j;
         csv << ",plan_cost";
     };
-    spec.extra_row = [&contexts, &contexts_prefix](std::ostream& csv, MPPILocomotionPD& mppi,
-                                                   const RobotState& state) {
+    spec.extra_row = [&contexts, &contexts_prefix, &samples, &samples_prefix](
+                         std::ostream& csv, MPPILocomotionPD& mppi, const RobotState& state) {
         const double* qdes = mppi.q_des();
         for (int j = 0; j < NUM_JOINTS; ++j) csv << "," << qdes[j];
         const double* qfilt = mppi.q_des_filt();
@@ -181,6 +205,14 @@ int main(int argc, char** argv)
                 contexts = std::make_unique<ContextWriterPD>(contexts_prefix, mppi.task_ref().horizon);
             }
             contexts->append(mppi.solve_context(), mppi.plan());
+        }
+        if (!samples_prefix.empty()) {
+            if (!samples) {
+                create_folders(samples_prefix);
+                const TaskConfig& task = mppi.task_ref();
+                samples = std::make_unique<SampleWriter>(samples_prefix, task.n_samples, task.n_knots, NUM_JOINTS);
+            }
+            samples->append(mppi.sample_center().data(), mppi.sample_noise().data(), mppi.sample_costs());
         }
     };
 

@@ -5,7 +5,7 @@
 //
 // Run from any directory (e.g. controllers/build/):
 //   ./mppi_sim [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif] [--dataset <prefix>]
-//              [--contexts <prefix>]
+//              [--contexts <prefix>] [--samples <prefix>]
 //   ./mppi_sim walk_rough --name rough_test1   # -> analysis/data/mppi_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/muscle/utils/tasks.yaml and write to
 // analysis/data/mppi_sim/mppi_sim.csv (created on first run if missing), both
@@ -34,6 +34,11 @@
 // planned from and the plan it chose, in float64 (control/context_files.h), so
 // landscape_scorer can roll plans out from a row exactly as that update() did.
 // Created and cleared like the --dataset files.
+//
+// --samples <prefix> also writes, one row per CSV row, the samples that row's
+// update() drew and their costs (common/sample_files.h), to check the scorer
+// against them. Needs cubic sampling and no policy, checked before the run
+// starts. Created and cleared like the --dataset files.
 //
 // Output CSV columns:
 //   t, px, py, pz, vx, vy, vz, qw, roll_deg, wx, wy, wz, dq_j0..dq_j{NUM_JOINTS-1},
@@ -84,6 +89,7 @@
 #include "control/mppi_locomotion.h"
 #include "../common/harness.h"
 #include "../common/npy_writer.h"
+#include "../common/sample_files.h"
 
 // The --dataset files (see the top of this file).
 struct Dataset {
@@ -148,19 +154,41 @@ static void create_folders(const std::string& prefix)
 
 int main(int argc, char** argv)
 {
-    std::vector<char*> without_dataset, args;
-    std::string dataset_prefix, contexts_prefix;
+    std::vector<char*> without_dataset, without_contexts, args;
+    std::string dataset_prefix, contexts_prefix, samples_prefix;
     if (!take_prefix_arg(argc, argv, "--dataset", without_dataset, dataset_prefix)) return 1;
     if (!take_prefix_arg(static_cast<int>(without_dataset.size()), without_dataset.data(), "--contexts",
-                         args, contexts_prefix))
+                         without_contexts, contexts_prefix))
+        return 1;
+    if (!take_prefix_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
+                         args, samples_prefix))
         return 1;
     std::unique_ptr<Dataset>       dataset;
     std::unique_ptr<ContextWriter> contexts;
+    std::unique_ptr<SampleWriter>  samples;
 
     if (!dataset_prefix.empty())  remove_files(dataset_prefix, {Dataset::kObsSuffix, Dataset::kPlanSuffix});
     if (!contexts_prefix.empty()) remove_files(contexts_prefix, context_file_suffixes());
+    if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
     SimSpec<MPPILocomotion> spec;
+
+    if (!samples_prefix.empty()) {
+        spec.prepare = [](MPPILocomotion& mppi) {
+            const TaskConfig& task = mppi.task_ref();
+            if (task.sample_type != "cubic") {
+                std::fprintf(stderr, "--samples needs sample_type \"cubic\"; the task has \"%s\"\n",
+                             task.sample_type.c_str());
+                return false;
+            }
+            if (task.policy.num_samples > 0) {
+                std::fprintf(stderr, "--samples records MPPI's own samples only; the task has a policy\n");
+                return false;
+            }
+            mppi.record_samples();
+            return true;
+        };
+    }
     spec.default_yaml = kDefaultTasksYaml;
     spec.default_csv  = repo_path("analysis/data/mppi_sim/mppi_sim.csv");
 
@@ -185,7 +213,7 @@ int main(int argc, char** argv)
                 csv << "," << prefix << term;
         csv << ",ref_dev_plan,ref_dev_mppi_best,ref_dev_policy_best";
     };
-    spec.extra_row = [&dataset, &dataset_prefix, &contexts, &contexts_prefix](
+    spec.extra_row = [&dataset, &dataset_prefix, &contexts, &contexts_prefix, &samples, &samples_prefix](
                          std::ostream& csv, MPPILocomotion& mppi, const RobotState& state) {
         const double* act = mppi.activation();
         for (int j = 0; j < NUM_MUSCLES; ++j) csv << "," << act[j];
@@ -223,6 +251,14 @@ int main(int argc, char** argv)
                 contexts = std::make_unique<ContextWriter>(contexts_prefix, mppi.task_ref().horizon);
             }
             contexts->append(mppi.solve_context(), mppi.plan());
+        }
+        if (!samples_prefix.empty()) {
+            if (!samples) {
+                create_folders(samples_prefix);
+                const TaskConfig& task = mppi.task_ref();
+                samples = std::make_unique<SampleWriter>(samples_prefix, task.n_samples, task.n_knots, NUM_MUSCLES);
+            }
+            samples->append(mppi.sample_center().data(), mppi.sample_noise().data(), mppi.sample_costs());
         }
     };
 

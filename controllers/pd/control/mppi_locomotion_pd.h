@@ -24,6 +24,27 @@ struct CostWeights {
     double control_effort_weights[NUM_JOINTS] = {}; // per-joint penalty on the PD-implied torque (R_diag)
 };
 
+// MPPI's cost split by term, each summed over the horizon: the PD mirror of
+// muscle/control/mppi_locomotion.h's CostTerms, with PD's own terms.
+struct CostTermsPD {
+    double pos       = 0.0;   // pos_x, pos_y, pos_z
+    double orient    = 0.0;   // orientation
+    double vel       = 0.0;   // vel_x, vel_y, vel_z
+    double ang_vel   = 0.0;   // ang_vel
+    double gait      = 0.0;   // gait_ref_weights (joint angles)
+    double joint_vel = 0.0;   // joint_vel_weights
+    double effort    = 0.0;   // control_effort_weights
+};
+
+// One rollout's cost: total is MPPI's (1e6 when the sum isn't finite; valid is
+// then false), terms the same sum split by term (non-finite when invalid). The
+// total is summed in step_cost()'s order, so the terms match it only to rounding.
+struct RolloutCostPD {
+    double      total = 0.0;
+    bool        valid = true;
+    CostTermsPD terms;
+};
+
 // Everything a rollout reads besides the plan it scores: the state and
 // actuator state it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
@@ -119,25 +140,26 @@ public:
     // started from (as each sample was).
     double plan_cost();
     // MPPI's cost of each of n plans (n × horizon × NUM_JOINTS, laid out as
-    // plan()), rolled out from c as update() rolls out its samples, on OpenMP's
-    // threads. Leaves the controller as it was.
-    void score_plans(const RolloutContextPD& c, const double* plans, int n, double* costs);
+    // plan()) into out[0..n), rolled out from c as update() rolls out its
+    // samples, on OpenMP's threads. Leaves the controller as it was.
+    void score_plans(const RolloutContextPD& c, const double* plans, int n, RolloutCostPD* out);
 
 private:
     double rollout(int s) override;   // sample s, from solve_
 
-    // Roll plan (horizon × NUM_JOINTS) out on d from c. Returns MPPI's cost of
-    // it, summed over the horizon (1e6 if that isn't finite).
-    double rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c);
+    // Roll plan (horizon × NUM_JOINTS) out on d from c: MPPI's cost of it,
+    // summed over the horizon.
+    RolloutCostPD rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c);
 
     // q_des[NUM_JOINTS]: this step's commanded joint targets (the raw MPPI
     // action), used for RTWholeBodyMPPI's u_error control-effort term — which
     // recomputes the PD expression with its own cost-shaping gains rather than
     // reusing the actuator's applied torque. See step_cost()'s definition.
     // c: the goal, command and orientation target the step is scored against.
+    // Returns the step's cost; adds each of its terms to terms.
     double step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS],
                      const double gait_ref_dq[NUM_JOINTS], const double q_des[NUM_JOINTS],
-                     const RolloutContextPD& c) const;
+                     const RolloutContextPD& c, CostTermsPD& terms) const;
 
     // Trunk-origin position (world frame) and trunk linear velocity
     // (body-frame axes), matching RTWholeBodyMPPI's cost reference — see the

@@ -176,10 +176,10 @@ void MPPILocomotionPD::apply_phase_noise()
 double MPPILocomotionPD::rollout(int s)
 {
     const int stride = task_.horizon * NUM_JOINTS;
-    return rollout_plan(data_[s], &actions_[s * stride], solve_);
+    return rollout_plan(data_[s], &actions_[s * stride], solve_).total;
 }
 
-double MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c)
+RolloutCostPD MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c)
 {
     set_mj_state(d, c.state);
 
@@ -188,22 +188,24 @@ double MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, const Rollo
     MotorState motor = c.motor;
 
     double total_cost = 0.0;
+    CostTermsPD terms;
 
     for (int t = 0; t < task_.horizon; ++t) {
         const double* q_des = &plan[t * NUM_JOINTS];
         step_model(d, q_des, q_filt, motor);
-        total_cost += step_cost(d, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS], q_des, c);
+        total_cost += step_cost(d, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS], q_des, c, terms);
     }
 
-    return std::isfinite(total_cost) ? total_cost : 1e6;
+    const bool valid = std::isfinite(total_cost);
+    return {valid ? total_cost : 1e6, valid, terms};
 }
 
 double MPPILocomotionPD::plan_cost()
 {
-    return rollout_plan(data_[task_.n_samples], trajectory_.data(), solve_);
+    return rollout_plan(data_[task_.n_samples], trajectory_.data(), solve_).total;
 }
 
-void MPPILocomotionPD::score_plans(const RolloutContextPD& c, const double* plans, int n, double* costs)
+void MPPILocomotionPD::score_plans(const RolloutContextPD& c, const double* plans, int n, RolloutCostPD* out)
 {
     const int stride = task_.horizon * NUM_JOINTS;
     if (c.gait_ref_q.size() != static_cast<size_t>(stride) || c.gait_ref_dq.size() != static_cast<size_t>(stride))
@@ -214,7 +216,7 @@ void MPPILocomotionPD::score_plans(const RolloutContextPD& c, const double* plan
     {
         mjData* d = mj_makeData(model_);
         #pragma omp for schedule(dynamic)
-        for (int i = 0; i < n; ++i) costs[i] = rollout_plan(d, plans + i * stride, c);
+        for (int i = 0; i < n; ++i) out[i] = rollout_plan(d, plans + i * stride, c);
         mj_deleteData(d);
     }
 }
@@ -249,39 +251,44 @@ void MPPILocomotionPD::base_state(mjData* d, double pos[3], double vel_body[3]) 
 
 double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS],
                                    const double gait_ref_dq[NUM_JOINTS],
-                                   const double q_des[NUM_JOINTS], const RolloutContextPD& c) const
+                                   const double q_des[NUM_JOINTS], const RolloutContextPD& c,
+                                   CostTermsPD& terms) const
 {
     const CostWeights& w = cost_;
     double cost = 0.0;
 
+    // Each term goes into cost in the original order (the total must not change)
+    // and into its own entry of terms.
+    const auto add = [&cost](double& term, double value) { cost += value; term += value; };
+
     double pos[3], vel_body[3];
     base_state(d, pos, vel_body);
 
-    cost += w.pos_x * std::abs(pos[0] - c.command.goal_pos[0]);
-    cost += w.pos_y * std::abs(pos[1] - c.command.goal_pos[1]);
-    cost += w.pos_z * std::abs(pos[2] - c.command.goal_pos[2]);
+    add(terms.pos, w.pos_x * std::abs(pos[0] - c.command.goal_pos[0]));
+    add(terms.pos, w.pos_y * std::abs(pos[1] - c.command.goal_pos[1]));
+    add(terms.pos, w.pos_z * std::abs(pos[2] - c.command.goal_pos[2]));
 
     const double q_dot  = d->qpos[3]*c.goal_quat[0] + d->qpos[4]*c.goal_quat[1]
                          + d->qpos[5]*c.goal_quat[2] + d->qpos[6]*c.goal_quat[3];
     const double q_dist = 1.0 - std::abs(q_dot);
-    cost += w.orientation * q_dist * q_dist;
+    add(terms.orient, w.orientation * q_dist * q_dist);
 
     if (w.vel_x > 0.0 || w.vel_y > 0.0 || w.vel_z > 0.0) {
         const double ex = vel_body[0] - c.command.vx;
         const double ey = vel_body[1] - c.command.vy;
-        cost += w.vel_x * ex*ex + w.vel_y * ey*ey + w.vel_z * vel_body[2]*vel_body[2];
+        add(terms.vel, w.vel_x * ex*ex + w.vel_y * ey*ey + w.vel_z * vel_body[2]*vel_body[2]);
     }
 
     if (w.ang_vel > 0.0) {
         const double wx = d->qvel[3], wy = d->qvel[4], wz = d->qvel[5];
-        cost += w.ang_vel * (wx*wx + wy*wy + wz*wz);
+        add(terms.ang_vel, w.ang_vel * (wx*wx + wy*wy + wz*wz));
     }
 
     for (int j = 0; j < NUM_JOINTS; ++j) {
         if (w.gait_ref_weights[j] == 0.0) continue;
         const double q_j = d->qpos[act_qpos_adr_[j]];
         const double e   = q_j - gait_ref_q[j];
-        cost += w.gait_ref_weights[j] * e * e;
+        add(terms.gait, w.gait_ref_weights[j] * e * e);
     }
 
     // Joint-velocity gait tracking (mirrors RTWholeBodyMPPI's Q_diag[25:37]).
@@ -289,7 +296,7 @@ double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS
         if (w.joint_vel_weights[j] == 0.0) continue;
         const double dq_j = d->qvel[act_qvel_adr_[j]];
         const double e    = dq_j - gait_ref_dq[j];
-        cost += w.joint_vel_weights[j] * e * e;
+        add(terms.joint_vel, w.joint_vel_weights[j] * e * e);
     }
 
     // Control-effort regularization (RTWholeBodyMPPI's R_diag term), computed
@@ -308,7 +315,7 @@ double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS
         if (w.control_effort_weights[j] == 0.0) continue;
         const double u_error = kCostKp * (q_des[j] - d->qpos[act_qpos_adr_[j]])
                              - kCostKd * d->qvel[act_qvel_adr_[j]];
-        cost += w.control_effort_weights[j] * u_error * u_error;
+        add(terms.effort, w.control_effort_weights[j] * u_error * u_error);
     }
 
     return cost;

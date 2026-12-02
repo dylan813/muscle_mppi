@@ -22,6 +22,10 @@
 //   Score   int32 n, then n × K float64 knot values, each [k * NUM_JOINTS + j].
 //           Reply: n float64 costs, MPPILocomotionPD::score_plans() of each
 //           plan_from_knots(), at the selected row. Needs a Select first.
+//   ScoreTerms  as Score. Reply: int32 T, then per plan T + 2 float64: the cost
+//           (as Score), valid (1; 0 when the rollout went non-finite and the cost
+//           is MPPI's 1e6), and the T cost terms pos, orient, vel, ang_vel, gait,
+//           joint_vel, effort.
 
 #include <cstdint>
 #include <cstdio>
@@ -35,7 +39,14 @@
 #include "control/context_files_pd.h"
 #include "control/mppi_locomotion_pd.h"
 
-enum class Request : int32_t { End = 0, Select = 1, Score = 2 };
+enum class Request : int32_t { End = 0, Select = 1, Score = 2, ScoreTerms = 3 };
+
+// One plan's ScoreTerms reply: cost, valid, then the terms.
+static std::vector<double> terms_reply(const RolloutCostPD& r)
+{
+    const CostTermsPD& t = r.terms;
+    return {r.total, r.valid ? 1.0 : 0.0, t.pos, t.orient, t.vel, t.ang_vel, t.gait, t.joint_vel, t.effort};
+}
 
 // Read exactly n values of T from stdin; false at the end of stdin.
 template <class T>
@@ -80,7 +91,8 @@ int main(int argc, char** argv)
 
         RolloutContextPD context;
         bool selected = false;
-        std::vector<double> chosen, chosen_knots(n_values), knots, plans, costs;
+        std::vector<double> chosen, chosen_knots(n_values), knots, plans, reply;
+        std::vector<RolloutCostPD> results;
 
         int32_t request = 0;
         while (read_values(&request, 1)) {
@@ -95,17 +107,18 @@ int main(int argc, char** argv)
                 selected = true;
 
                 mppi.knots_from_plan(chosen.data(), chosen_knots.data());
-                double chosen_cost = 0.0;
+                RolloutCostPD chosen_cost;
                 mppi.score_plans(context, chosen.data(), 1, &chosen_cost);
 
                 write_values(out, &n_values, 1);
                 write_values(out, chosen_knots.data(), chosen_knots.size());
-                write_values(out, &chosen_cost, 1);
+                write_values(out, &chosen_cost.total, 1);
                 std::fflush(out);
                 break;
             }
 
-            case Request::Score: {
+            case Request::Score:
+            case Request::ScoreTerms: {
                 if (!selected) throw std::runtime_error("Score before any Select");
                 int32_t n = 0;
                 read_request_values(&n, 1);
@@ -118,9 +131,21 @@ int main(int argc, char** argv)
                 for (int i = 0; i < n; ++i)
                     mppi.plan_from_knots(&knots[static_cast<size_t>(i) * n_values], &plans[static_cast<size_t>(i) * stride]);
 
-                costs.resize(n);
-                mppi.score_plans(context, plans.data(), n, costs.data());
-                write_values(out, costs.data(), costs.size());
+                results.resize(n);
+                mppi.score_plans(context, plans.data(), n, results.data());
+
+                reply.clear();
+                if (static_cast<Request>(request) == Request::Score) {
+                    for (const RolloutCostPD& r : results) reply.push_back(r.total);
+                } else {
+                    const int32_t n_terms = static_cast<int32_t>(terms_reply(RolloutCostPD{}).size()) - 2;
+                    write_values(out, &n_terms, 1);
+                    for (const RolloutCostPD& r : results) {
+                        const std::vector<double> row = terms_reply(r);
+                        reply.insert(reply.end(), row.begin(), row.end());
+                    }
+                }
+                write_values(out, reply.data(), reply.size());
                 std::fflush(out);
                 break;
             }
