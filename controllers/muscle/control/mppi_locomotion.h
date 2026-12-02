@@ -116,6 +116,9 @@ public:
     // True once the final phase's dwell gate has passed (see advance_phase()).
     bool task_success() const { return phases_.task_success(); }
 
+    // Active gait's current column (GaitTable::column()); -1 for a task without phases.
+    int gait_column() const { return phases_.active_gait() ? phases_.active_gait()->column() : -1; }
+
     const MuscleParams& muscle_params() const { return muscle_; }
     const TaskConfig&   task_ref()      const { return task_; }
     const double*       activation()    const { return real_act_; }

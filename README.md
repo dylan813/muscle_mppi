@@ -7,6 +7,8 @@ git clone https://github.com/dylan813/muscle_mppi.git
 git submodule update --init --recursive
 ```
 
+The `unitree_mujoco` submodule is our fork ([dylan813/unitree_mujoco](https://github.com/dylan813/unitree_mujoco), branch `muscle`): its simulator applies each motor command inside the physics step, using the joint state that step starts from.
+
 After following documentation from [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco/tree/main) and [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2) for C++ simulation, run their tests. Below are the spcific tests you should verify from the unitree_mujoco repository.
 ```bash
 cd muscle_mppi/unitree_mujoco/simulate/build
@@ -36,7 +38,7 @@ conda activate muscle
 
 The simulator and controller communicate over CycloneDDS. By default it uses shared memory transport, which can cause silent message drops between processes on the same machine. Disabling it forces traffic over the loopback network which is reliable for local simulation.
 
-Set this in **every terminal** before running the sim or any controller:
+Set this in **every terminal** before running the sim or any controller (`launch_sim.sh` sets it for you if it isn't set):
 ```bash
 export CYCLONEDDS_URI='<CycloneDDS><Domain><SharedMemory><Enable>false</Enable></SharedMemory></Domain></CycloneDDS>'
 ```
@@ -55,24 +57,43 @@ cmake ..
 make -j$(nproc)
 ```
 
-Terminal 1: Open the MuJoCo simulation with the Unitree Go2
+# Online Sim
+
+`controller` runs the muscle MPPI in real time against the unitree_mujoco simulator over DDS: the simulator keeps its own clock, and the controller plans once per task `dt` of that clock while the robot keeps moving. `launch_sim.sh` starts both, each on its own CPU cores; on shared cores MPPI's threads starve the simulator and its clock stalls during solves.
+
+Terminal 1: the simulator, on the task's own scene file (its `model_path`, the file MPPI's model is built from)
 ```bash
-cd muscle_mppi/unitree_mujoco/simulate/build
-./unitree_mujoco -r go2 -s scene.xml
+cd muscle_mppi
+./launch_sim.sh sim walk
 ```
 
-For recording rollout,
+Terminal 2: the controller. Press Enter to stand the robot up; MPPI takes over after the 4 s stand-up.
 ```bash
-sudo apt install ffmpeg
-cd muscle_mppi/unitree_mujoco/simulate/build
-./unitree_mujoco -r go2 -s scene.xml -o ../../../analysis/data/videos/run.mp4
+cd muscle_mppi
+./launch_sim.sh controller lo walk --name test1
 ```
 
-Terminal 2: Run muscle-inspired torque-level MPPI controller
-```bash
-cd muscle_mppi/controllers/build
-./controller
-```
+The simulator needs a display; over SSH, point `DISPLAY` (and `XAUTHORITY`) at the machine's desktop session. `launch_sim.sh` also gives the controller `OMP_WAIT_POLICY=passive` (idle MPPI threads sleep instead of spinning) unless it is set. `./launch_sim.sh plan` prints the detected cores and the split, and `./launch_sim.sh --help` lists everything.
+
+| Option (before the subcommand) | Effect |
+|---|---|
+| `--threads N` | MPPI threads, as `OMP_NUM_THREADS` (default: one per controller CPU) |
+| `--sim-cores N` | physical cores for the simulator (default 1, the highest-numbered) |
+| `--sim-cpus LIST`, `--ctrl-cpus LIST` | explicit CPU lists instead |
+| `--no-pin` | no pinning |
+
+`./launch_sim.sh sweep 7 9 11 13` runs the controller once per MPPI thread count on the same CPUs, restarting the simulator each time.
+
+A run stops on a fall, when the task is complete (`end_on: success`), after `sim_duration`, or on Ctrl-C. It leaves the robot a command it keeps after the controller exits: the stand-up controller holding the standing pose (task complete, duration), or zero torque with damping (fall, Ctrl-C). The controller refuses tasks it can't run the way the synchronized sim does: `motor.substeps` other than 1, a `push:` block, `kd_sim` different from the model's joint damping, or a `dt` that isn't whole milliseconds.
+
+Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `online_sim` by default. The CSV has the synchronized sim's columns where the robot's messages allow, plus timing columns; `controllers/muscle/controller.cpp` lists them.
+
+| Flag | Effect |
+|---|---|
+| `--name <run>` | name the output files |
+| `--no-gif` | skip the GIF |
+| `--tick-log` | also write `<name>_ticks.csv`: every state message from the simulator (1 kHz), with joint velocities, torques and the command in effect |
+| `--plan-cost` | add the `plan_*` columns: one extra rollout per step, off by default so it doesn't affect timing |
 
 # Synchronized Sims
 

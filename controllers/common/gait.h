@@ -66,6 +66,9 @@ public:
     bool loaded()   const { return loaded_; }
     int  n_phases() const { return n_phases_; }
 
+    // Current column: the one the next update() tracks as its step 0.
+    int  column()   const { return phase_; }
+
     // Advance one phase step. Call once per update() from the main thread.
     void advance() {
         if (loaded_) phase_ = (phase_ + 1) % n_phases_;
