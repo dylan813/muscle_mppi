@@ -207,13 +207,17 @@ FELL_LINE = "Robot fell at t="
 GOAL_LINE = "Task complete at t="
 
 
-def write_task_yaml(path: Path, task: str, tasks_yaml: Path, policy: dict, threads: int) -> None:
+def write_task_yaml(path: Path, task: str, tasks_yaml: Path, policy: dict, threads: int,
+                    mppi_samples: int | None = None) -> None:
     """A tasks YAML holding only `task`, as tasks_yaml defines it, with a
     policy: block (PolicyParams, controllers/muscle/utils/tasks.h: path,
-    num_samples, warm_start) and `threads` OpenMP threads for its rollouts."""
+    num_samples, warm_start) and `threads` OpenMP threads for its rollouts.
+    mppi_samples replaces the task's n_samples (0: the policy's samples alone)."""
     node = yaml.safe_load(Path(tasks_yaml).read_text())[task]
     node["policy"] = policy
     node["num_threads"] = threads
+    if mppi_samples is not None:
+        node["n_samples"] = mppi_samples
     Path(path).write_text(yaml.safe_dump({task: node}, sort_keys=False))
 
 

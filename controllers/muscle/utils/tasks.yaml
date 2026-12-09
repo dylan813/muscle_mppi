@@ -188,6 +188,10 @@ walk_rough:
   horizon:       40
   lambda:        0.1
   dt:            0.01
+
+  motor:
+    damping:     implicit
+
   num_threads:   0
   sample_type:   "cubic"
   n_knots:       4
