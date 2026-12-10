@@ -7,7 +7,6 @@
 //
 //   <prefix>_state.npy       (N, 37)                    RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12
 //   <prefix>_activation.npy  (N, NUM_MUSCLES)           filtered activations
-//   <prefix>_motor.npy       (N, NUM_JOINTS + 1)        MotorState: tau, then step
 //   <prefix>_gait_ref.npy    (N, horizon, NUM_MUSCLES)  gait reference per horizon step
 //   <prefix>_gait_forces.npy (N, horizon, NUM_FOOT_FORCES) its planned stance forces per horizon step
 //   <prefix>_goal.npy        (N, 9)                     goal_quat 4, command goal_pos 3, vx, vy
@@ -23,13 +22,12 @@
 #include "../../common/npy_writer.h"
 
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
-constexpr int kContextMotorSize = NUM_JOINTS + 1;
 constexpr int kContextGoalSize  = 4 + 3 + 2;
 
 inline const std::vector<std::string>& context_file_suffixes()
 {
     static const std::vector<std::string> suffixes = {
-        "_state.npy", "_activation.npy", "_motor.npy", "_gait_ref.npy", "_gait_forces.npy", "_goal.npy",
+        "_state.npy", "_activation.npy", "_gait_ref.npy", "_gait_forces.npy", "_goal.npy",
         "_plan.npy"};
     return suffixes;
 }
@@ -39,7 +37,6 @@ public:
     ContextWriter(const std::string& prefix, int horizon)
         : state_(prefix + "_state.npy", {kContextStateSize}, NpyDtype::Float64),
           activation_(prefix + "_activation.npy", {NUM_MUSCLES}, NpyDtype::Float64),
-          motor_(prefix + "_motor.npy", {kContextMotorSize}, NpyDtype::Float64),
           gait_ref_(prefix + "_gait_ref.npy", {horizon, NUM_MUSCLES}, NpyDtype::Float64),
           gait_forces_(prefix + "_gait_forces.npy", {horizon, NUM_FOOT_FORCES}, NpyDtype::Float64),
           goal_(prefix + "_goal.npy", {kContextGoalSize}, NpyDtype::Float64),
@@ -57,9 +54,6 @@ public:
         add(s.q, NUM_JOINTS);
         add(s.dq, NUM_JOINTS);
 
-        std::vector<double> motor(c.motor.tau, c.motor.tau + NUM_JOINTS);
-        motor.push_back(c.motor.step);
-
         std::vector<double> goal(c.goal_quat, c.goal_quat + 4);
         goal.insert(goal.end(), c.command.goal_pos, c.command.goal_pos + 3);
         goal.push_back(c.command.vx);
@@ -67,7 +61,6 @@ public:
 
         state_.append(state.data());
         activation_.append(c.activation);
-        motor_.append(motor.data());
         gait_ref_.append(c.gait_ref.data());
         gait_forces_.append(c.gait_forces.data());
         goal_.append(goal.data());
@@ -75,7 +68,7 @@ public:
     }
 
 private:
-    NpyWriter state_, activation_, motor_, gait_ref_, gait_forces_, goal_, plan_;
+    NpyWriter state_, activation_, gait_ref_, gait_forces_, goal_, plan_;
 };
 
 // The files at prefix, loaded once; read() gives any row's context and the
@@ -86,13 +79,12 @@ public:
     ContextReader(const std::string& prefix, int horizon)
         : state_(load(prefix, "_state.npy", {kContextStateSize})),
           activation_(load(prefix, "_activation.npy", {NUM_MUSCLES})),
-          motor_(load(prefix, "_motor.npy", {kContextMotorSize})),
           gait_ref_(load(prefix, "_gait_ref.npy", {horizon, NUM_MUSCLES})),
           gait_forces_(load(prefix, "_gait_forces.npy", {horizon, NUM_FOOT_FORCES})),
           goal_(load(prefix, "_goal.npy", {kContextGoalSize})),
           plan_(load(prefix, "_plan.npy", {horizon, NUM_MUSCLES}))
     {
-        for (const NpyArray* a : {&activation_, &motor_, &gait_ref_, &gait_forces_, &goal_, &plan_})
+        for (const NpyArray* a : {&activation_, &gait_ref_, &gait_forces_, &goal_, &plan_})
             if (a->shape[0] != rows())
                 throw std::runtime_error("ContextReader: the files at " + prefix + " hold different row counts");
     }
@@ -122,7 +114,7 @@ private:
         return a.values.data() + static_cast<size_t>(row) * row_size(a);
     }
 
-    NpyArray state_, activation_, motor_, gait_ref_, gait_forces_, goal_, plan_;
+    NpyArray state_, activation_, gait_ref_, gait_forces_, goal_, plan_;
 };
 
 inline RolloutContext ContextReader::read(int row, std::vector<double>& plan) const
@@ -145,10 +137,6 @@ inline RolloutContext ContextReader::read(int row, std::vector<double>& plan) co
 
     const double* activation = row_start(activation_, row);
     std::copy(activation, activation + NUM_MUSCLES, c.activation);
-
-    const double* motor = row_start(motor_, row);
-    std::copy(motor, motor + NUM_JOINTS, c.motor.tau);
-    c.motor.step = static_cast<int>(motor[NUM_JOINTS]);
 
     const double* gait_ref = row_start(gait_ref_, row);
     c.gait_ref.assign(gait_ref, gait_ref + row_size(gait_ref_));

@@ -85,17 +85,15 @@ MPPILocomotion::MPPILocomotion(const std::string& task_name, const std::string& 
         std::memcpy(real_act_, seed, NUM_MUSCLES * sizeof(double));
 
         // Motor (common/motor.h): its velocity feedback is the driver's
-        // damping plus the muscles' force-velocity damping, and it starts out
-        // applying the holding torque. From here on it applies the torque
-        // limits; with implicit damping, step_model() adds its share to the
-        // joint damping MuJoCo integrates, every physics step.
+        // damping plus the muscles' force-velocity damping. From here on it
+        // applies the torque limits; with implicit damping, step_model() adds
+        // its share to the joint damping MuJoCo integrates, every physics step.
         double lo[NUM_JOINTS], hi[NUM_JOINTS];
         for (int j = 0; j < NUM_JOINTS; ++j) {
             lo[j] = model_->actuator_ctrlrange[2 * j];
             hi[j] = model_->actuator_ctrlrange[2 * j + 1];
         }
         motor_.init(task_.motor, task_.motor.driver_kd, lo, hi);
-        motor_.settle(stand.tau, real_motor_);
         for (int j = 0; j < NUM_JOINTS; ++j) model_->actuator_ctrllimited[j] = 0;
     }
 
@@ -156,13 +154,12 @@ RolloutCost MPPILocomotion::rollout_plan(mjData* d, const double* plan, const Ro
 
     double activation[NUM_MUSCLES];
     std::memcpy(activation, c.activation, NUM_MUSCLES * sizeof(double));
-    MotorState motor = c.motor;
 
     double total_cost = 0.0;
     CostTerms terms;
 
     for (int t = 0; t < task_.horizon; ++t) {
-        step_model(d, &plan[t * NUM_MUSCLES], activation, motor);
+        step_model(d, &plan[t * NUM_MUSCLES], activation);
 
         const CostTerms step = step_cost(d, &c.gait_ref[t * NUM_MUSCLES],
                                          &c.gait_forces[t * NUM_FOOT_FORCES], c);
@@ -175,7 +172,7 @@ RolloutCost MPPILocomotion::rollout_plan(mjData* d, const double* plan, const Ro
 }
 
 void MPPILocomotion::step_model(mjData* d, const double act_cmd[NUM_MUSCLES],
-                                double activation[NUM_MUSCLES], MotorState& motor)
+                                double activation[NUM_MUSCLES])
 {
     mjModel* m = rollout_model();
 
@@ -189,7 +186,7 @@ void MPPILocomotion::step_model(mjData* d, const double act_cmd[NUM_MUSCLES],
 
         hill_compute_torques(act_cmd, q, dq, muscle_, task_.motor.physics_dt, activation, tau);
         hill_velocity_damping(activation, q, dq, muscle_, damping);
-        motor_.command(tau, damping, dq, motor, ctrl, tau_cmd);
+        motor_.command(tau, damping, dq, ctrl, tau_cmd);
 
         for (int j = 0; j < model_->nu; ++j) d->ctrl[j] = 0.0;
         for (int j = 0; j < NUM_JOINTS; ++j) d->ctrl[j] = ctrl[j];
@@ -198,30 +195,17 @@ void MPPILocomotion::step_model(mjData* d, const double act_cmd[NUM_MUSCLES],
                 m->dof_damping[act_qvel_adr_[j]] = task_.muscle.kd_sim[j] + motor_.implicit_damping(j, damping[j]);
 
         mj_step(m, d);
-
-        for (int j = 0; j < NUM_JOINTS; ++j) dq[j] = d->qvel[act_qvel_adr_[j]];
-        motor_.applied(ctrl, damping, dq, motor);
     }
 }
 
 void MPPILocomotion::actuate(const RobotState& state, double ctrl[NUM_JOINTS])
 {
-    settle_motor(state);
-
     double tau[NUM_JOINTS];
     hill_compute_torques(last_act_cmd_, state.q, state.dq, muscle_, task_.motor.physics_dt, real_act_, tau);
-    hill_velocity_damping(real_act_, state.q, state.dq, muscle_, pending_damping_);
-    motor_.command(tau, pending_damping_, state.dq, real_motor_, ctrl, last_tau_);
+    hill_velocity_damping(real_act_, state.q, state.dq, muscle_, last_damping_);
+    motor_.command(tau, last_damping_, state.dq, ctrl, last_tau_);
 
-    std::memcpy(pending_ctrl_, ctrl, NUM_JOINTS * sizeof(double));
-    pending_ = true;
-}
-
-void MPPILocomotion::settle_motor(const RobotState& state)
-{
-    if (!pending_) return;
-    motor_.applied(pending_ctrl_, pending_damping_, state.dq, real_motor_);
-    pending_ = false;
+    std::memcpy(last_ctrl_, ctrl, NUM_JOINTS * sizeof(double));
 }
 
 // ============================================================================
@@ -406,8 +390,6 @@ void MPPILocomotion::update(const RobotState& state)
 {
     const auto t_start = std::chrono::steady_clock::now();
 
-    settle_motor(state);
-
     if (!state.valid) {
         std::fill(last_act_cmd_, last_act_cmd_ + NUM_MUSCLES, 0.0);
         return;
@@ -418,7 +400,6 @@ void MPPILocomotion::update(const RobotState& state)
     // common/control_utils.h).
     solve_.state = state;
     std::memcpy(solve_.activation, real_act_, NUM_MUSCLES * sizeof(double));
-    solve_.motor = real_motor_;
     for (int t = 0; t < task_.horizon; ++t) {
         double* ref    = &solve_.gait_ref[t * NUM_MUSCLES];
         double* forces = &solve_.gait_forces[t * NUM_FOOT_FORCES];

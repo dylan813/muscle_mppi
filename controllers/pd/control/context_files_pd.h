@@ -8,7 +8,6 @@
 //
 //   <prefix>_state.npy        (N, 37)                   RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12
 //   <prefix>_q_filt.npy       (N, NUM_JOINTS)           filtered joint targets
-//   <prefix>_motor.npy        (N, NUM_JOINTS + 1)       MotorState: tau, then step
 //   <prefix>_gait_ref_q.npy   (N, horizon, NUM_JOINTS)  gait joint-position reference per horizon step
 //   <prefix>_gait_ref_dq.npy  (N, horizon, NUM_JOINTS)  gait joint-velocity reference per horizon step
 //   <prefix>_goal.npy         (N, 9)                    goal_quat 4, command goal_pos 3, vx, vy
@@ -24,13 +23,12 @@
 #include "../../common/npy_writer.h"
 
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
-constexpr int kContextMotorSize = NUM_JOINTS + 1;
 constexpr int kContextGoalSize  = 4 + 3 + 2;
 
 inline const std::vector<std::string>& context_file_suffixes()
 {
     static const std::vector<std::string> suffixes = {
-        "_state.npy", "_q_filt.npy", "_motor.npy", "_gait_ref_q.npy", "_gait_ref_dq.npy", "_goal.npy",
+        "_state.npy", "_q_filt.npy", "_gait_ref_q.npy", "_gait_ref_dq.npy", "_goal.npy",
         "_plan.npy"};
     return suffixes;
 }
@@ -40,7 +38,6 @@ public:
     ContextWriterPD(const std::string& prefix, int horizon)
         : state_(prefix + "_state.npy", {kContextStateSize}, NpyDtype::Float64),
           q_filt_(prefix + "_q_filt.npy", {NUM_JOINTS}, NpyDtype::Float64),
-          motor_(prefix + "_motor.npy", {kContextMotorSize}, NpyDtype::Float64),
           gait_ref_q_(prefix + "_gait_ref_q.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64),
           gait_ref_dq_(prefix + "_gait_ref_dq.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64),
           goal_(prefix + "_goal.npy", {kContextGoalSize}, NpyDtype::Float64),
@@ -58,9 +55,6 @@ public:
         add(s.q, NUM_JOINTS);
         add(s.dq, NUM_JOINTS);
 
-        std::vector<double> motor(c.motor.tau, c.motor.tau + NUM_JOINTS);
-        motor.push_back(c.motor.step);
-
         std::vector<double> goal(c.goal_quat, c.goal_quat + 4);
         goal.insert(goal.end(), c.command.goal_pos, c.command.goal_pos + 3);
         goal.push_back(c.command.vx);
@@ -68,7 +62,6 @@ public:
 
         state_.append(state.data());
         q_filt_.append(c.q_filt);
-        motor_.append(motor.data());
         gait_ref_q_.append(c.gait_ref_q.data());
         gait_ref_dq_.append(c.gait_ref_dq.data());
         goal_.append(goal.data());
@@ -76,7 +69,7 @@ public:
     }
 
 private:
-    NpyWriter state_, q_filt_, motor_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
+    NpyWriter state_, q_filt_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
 };
 
 // The files at prefix, loaded once; read() gives any row's context and the
@@ -87,13 +80,12 @@ public:
     ContextReaderPD(const std::string& prefix, int horizon)
         : state_(load(prefix, "_state.npy", {kContextStateSize})),
           q_filt_(load(prefix, "_q_filt.npy", {NUM_JOINTS})),
-          motor_(load(prefix, "_motor.npy", {kContextMotorSize})),
           gait_ref_q_(load(prefix, "_gait_ref_q.npy", {horizon, NUM_JOINTS})),
           gait_ref_dq_(load(prefix, "_gait_ref_dq.npy", {horizon, NUM_JOINTS})),
           goal_(load(prefix, "_goal.npy", {kContextGoalSize})),
           plan_(load(prefix, "_plan.npy", {horizon, NUM_JOINTS}))
     {
-        for (const NpyArray* a : {&q_filt_, &motor_, &gait_ref_q_, &gait_ref_dq_, &goal_, &plan_})
+        for (const NpyArray* a : {&q_filt_, &gait_ref_q_, &gait_ref_dq_, &goal_, &plan_})
             if (a->shape[0] != rows())
                 throw std::runtime_error("ContextReaderPD: the files at " + prefix + " hold different row counts");
     }
@@ -123,7 +115,7 @@ private:
         return a.values.data() + static_cast<size_t>(row) * row_size(a);
     }
 
-    NpyArray state_, q_filt_, motor_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
+    NpyArray state_, q_filt_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
 };
 
 inline RolloutContextPD ContextReaderPD::read(int row, std::vector<double>& plan) const
@@ -146,10 +138,6 @@ inline RolloutContextPD ContextReaderPD::read(int row, std::vector<double>& plan
 
     const double* q_filt = row_start(q_filt_, row);
     std::copy(q_filt, q_filt + NUM_JOINTS, c.q_filt);
-
-    const double* motor = row_start(motor_, row);
-    std::copy(motor, motor + NUM_JOINTS, c.motor.tau);
-    c.motor.step = static_cast<int>(motor[NUM_JOINTS]);
 
     const double* gait_ref_q = row_start(gait_ref_q_, row);
     c.gait_ref_q.assign(gait_ref_q, gait_ref_q + row_size(gait_ref_q_));

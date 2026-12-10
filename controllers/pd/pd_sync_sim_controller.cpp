@@ -44,7 +44,7 @@
 //   tau_applied_j0..tau_applied_j{NUM_JOINTS-1}, plan_cost
 //   and, last, the push columns for a task with a push: block (Pusher in common/harness.h).
 //   tau_j* is the motor command (the PD torque) of the row's last physics step,
-//   before the torque limit and the motor's lag; tau_applied_j* the torque the
+//   before the torque limit; tau_applied_j* the torque the
 //   motor applied over that step (common/motor.h) — the same convention and
 //   column names the muscle variant uses. Logged rather than reconstructed in
 //   analysis, which only works while one command lasts exactly one logged step.

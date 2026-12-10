@@ -1,7 +1,6 @@
 #include "mppi_locomotion_pd.h"
 #include "../../common/activation_dynamics.h"
 #include "../../common/control_utils.h"
-#include "../../common/harness.h"   // settle_standing() for the motor's holding torque
 
 #include <cmath>
 #include <cstdio>
@@ -77,11 +76,9 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
     solve_.gait_ref_dq.assign(task_.horizon * NUM_JOINTS, 0.0);
 
     // Motor (common/motor.h): its velocity feedback is the PD law's kd (plus
-    // any driver kd), and it starts out applying the torque that holds the
-    // settled stand-up. From here on it applies the torque limits, and its
+    // any driver kd). From here on it applies the torque limits, and its
     // implicit share joins the joint damping MuJoCo integrates.
     {
-        const StandingEquilibrium stand = settle_standing(model_, task_.spawn_height_offset);
         double kd[NUM_JOINTS], lo[NUM_JOINTS], hi[NUM_JOINTS];
         for (int j = 0; j < NUM_JOINTS; ++j) {
             kd[j] = pd_.kd[j] + task_.motor.driver_kd[j];
@@ -89,7 +86,6 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
             hi[j] = model_->actuator_ctrlrange[2 * j + 1];
         }
         motor_.init(task_.motor, kd, lo, hi);
-        motor_.settle(stand.tau, real_motor_);
         for (int j = 0; j < NUM_JOINTS; ++j) {
             model_->dof_damping[act_qvel_adr_[j]] += motor_.implicit_damping(j);
             model_->actuator_ctrllimited[j] = 0;
@@ -116,8 +112,7 @@ void MPPILocomotionPD::proportional_torques(const double q_des[NUM_JOINTS], doub
         tau_out[j] = pd_.kp[j] * (q_filt[j] - q[j]);
 }
 
-void MPPILocomotionPD::step_model(mjData* d, const double q_des[NUM_JOINTS], double q_filt[NUM_JOINTS],
-                                  MotorState& motor) const
+void MPPILocomotionPD::step_model(mjData* d, const double q_des[NUM_JOINTS], double q_filt[NUM_JOINTS]) const
 {
     for (int i = 0; i < task_.motor.substeps; ++i) {
         double q[NUM_JOINTS], dq[NUM_JOINTS], tau[NUM_JOINTS], ctrl[NUM_JOINTS], tau_cmd[NUM_JOINTS];
@@ -127,35 +122,22 @@ void MPPILocomotionPD::step_model(mjData* d, const double q_des[NUM_JOINTS], dou
         }
 
         proportional_torques(q_des, q_filt, q, tau);
-        motor_.command(tau, dq, motor, ctrl, tau_cmd);
+        motor_.command(tau, dq, ctrl, tau_cmd);
 
         for (int j = 0; j < model_->nu; ++j) d->ctrl[j] = 0.0;
         for (int j = 0; j < NUM_JOINTS; ++j) d->ctrl[j] = ctrl[j];
 
         mj_step(model_, d);
-
-        for (int j = 0; j < NUM_JOINTS; ++j) dq[j] = d->qvel[act_qvel_adr_[j]];
-        motor_.applied(ctrl, dq, motor);
     }
 }
 
 void MPPILocomotionPD::actuate(const RobotState& state, double ctrl[NUM_JOINTS])
 {
-    settle_motor(state);
-
     double tau[NUM_JOINTS];
     proportional_torques(real_q_des_, real_q_filt_, state.q, tau);
-    motor_.command(tau, state.dq, real_motor_, ctrl, last_tau_);
+    motor_.command(tau, state.dq, ctrl, last_tau_);
 
-    std::memcpy(pending_ctrl_, ctrl, NUM_JOINTS * sizeof(double));
-    pending_ = true;
-}
-
-void MPPILocomotionPD::settle_motor(const RobotState& state)
-{
-    if (!pending_) return;
-    motor_.applied(pending_ctrl_, state.dq, real_motor_);
-    pending_ = false;
+    std::memcpy(last_ctrl_, ctrl, NUM_JOINTS * sizeof(double));
 }
 
 void MPPILocomotionPD::apply_phase_noise()
@@ -185,14 +167,13 @@ RolloutCostPD MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, cons
 
     double q_filt[NUM_JOINTS];
     std::memcpy(q_filt, c.q_filt, NUM_JOINTS * sizeof(double));
-    MotorState motor = c.motor;
 
     double total_cost = 0.0;
     CostTermsPD terms;
 
     for (int t = 0; t < task_.horizon; ++t) {
         const double* q_des = &plan[t * NUM_JOINTS];
-        step_model(d, q_des, q_filt, motor);
+        step_model(d, q_des, q_filt);
         total_cost += step_cost(d, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS], q_des, c, terms);
     }
 
@@ -329,8 +310,6 @@ void MPPILocomotionPD::update(const RobotState& state)
 {
     const auto t_start = std::chrono::steady_clock::now();
 
-    settle_motor(state);
-
     // Invalid state: actuate() keeps holding the last joint target.
     if (!state.valid) return;
 
@@ -339,7 +318,6 @@ void MPPILocomotionPD::update(const RobotState& state)
     // common/control_utils.h).
     solve_.state = state;
     std::memcpy(solve_.q_filt, real_q_filt_, NUM_JOINTS * sizeof(double));
-    solve_.motor = real_motor_;
     for (int t = 0; t < task_.horizon; ++t) {
         double* ref_q  = &solve_.gait_ref_q[t * NUM_JOINTS];
         double* ref_dq = &solve_.gait_ref_dq[t * NUM_JOINTS];
@@ -391,7 +369,6 @@ void MPPILocomotionPD::update(const RobotState& state)
         set_mj_state(dl, state);
         double q_filt_l[NUM_JOINTS];
         std::memcpy(q_filt_l, real_q_filt_, NUM_JOINTS * sizeof(double));
-        MotorState motor_l = real_motor_;
 
         double c_pos = 0, c_orient = 0, c_vel = 0, c_gait = 0, c_jvel = 0, c_effort = 0;
 
@@ -401,7 +378,7 @@ void MPPILocomotionPD::update(const RobotState& state)
                 q_l[j]  = dl->qpos[act_qpos_adr_[j]];
                 dq_l[j] = dl->qvel[act_qvel_adr_[j]];
             }
-            step_model(dl, &trajectory_[t * NUM_JOINTS], q_filt_l, motor_l);
+            step_model(dl, &trajectory_[t * NUM_JOINTS], q_filt_l);
 
             double lpos[3], lvel[3];
             base_state(dl, lpos, lvel);

@@ -569,7 +569,7 @@ struct StepRow {
 //   fl_passive            torque came from (sync_sim_controller: the solve's state)
 // Torque (N·m):
 //   tau_cmd_j*    controller: Hill torque minus driver damping, before the
-//                 limit and the motor's lag (sync_sim_controller's tau_j*)
+//                 limit (sync_sim_controller's tau_j*)
 //   tau_pred_j*   predicted: what the motor model says was applied over the
 //                 step (sync_sim_controller's tau_applied_j*)
 //   tau_sent_j*   LowCmd tau, with kd_sent_j* its kd: the robot applies tau − kd·q̇

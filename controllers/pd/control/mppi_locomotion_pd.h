@@ -46,14 +46,13 @@ struct RolloutCostPD {
 };
 
 // Everything a rollout reads besides the plan it scores: the state and
-// actuator state it starts from, and what step_cost() compares against.
+// filtered targets it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
 // (solve_context()); score_plans() rolls plans out from any. The PD mirror of
 // muscle/control/mppi_locomotion.h's RolloutContext.
 struct RolloutContextPD {
     RobotState          state;
     double              q_filt[NUM_JOINTS] = {};   // filtered joint targets (real_q_filt_ at the solve)
-    MotorState          motor;                     // the motor's state (real_motor_ at the solve)
     std::vector<double> gait_ref_q;                // horizon × NUM_JOINTS; zeros without an active gait
     std::vector<double> gait_ref_dq;               // horizon × NUM_JOINTS; zeros without an active gait
 
@@ -117,15 +116,13 @@ public:
     // activation-dynamics filter (equal to q_des() when it's off).
     const double*       q_des_filt() const { return real_q_filt_; }
     // Motor command of the most recent actuate(): the PD torque, before the
-    // torque limit and the motor's lag — the PD-variant analogue of
+    // torque limit — the PD-variant analogue of
     // MPPILocomotion::torque().
     const double*       torque()    const { return last_tau_; }
     // Torque the motor applied over the most recent actuate()'s step, given
     // `after`, the state that step ended at.
     void applied_torque(const RobotState& after, double tau[NUM_JOINTS]) const {
-        MotorState s = real_motor_;
-        if (pending_) motor_.applied(pending_ctrl_, after.dq, s);
-        std::copy(s.tau, s.tau + NUM_JOINTS, tau);
+        motor_.applied(last_ctrl_, after.dq, tau);
     }
 
     // Analysis only (pd_sync_sim_controller --contexts, pd_cost_metrics); the
@@ -205,22 +202,15 @@ private:
                               const double q[NUM_JOINTS], double tau_out[NUM_JOINTS]) const;
 
     // Advance d one control step toward q_des: per physics step, target filter
-    // and PD law from d's joint state, the motor, then mj_step(). q_filt and
-    // motor carry the actuator state.
-    void step_model(mjData* d, const double q_des[NUM_JOINTS], double q_filt[NUM_JOINTS],
-                    MotorState& motor) const;
-
-    // Finish the motor's pending step with the velocity it ended at (state.dq).
-    void settle_motor(const RobotState& state);
+    // and PD law from d's joint state, the motor, then mj_step(). q_filt
+    // carries the filter state.
+    void step_model(mjData* d, const double q_des[NUM_JOINTS], double q_filt[NUM_JOINTS]) const;
 
     // Motor command of the most recent actuate() (logged by pd_sync_sim_controller).
     double last_tau_[NUM_JOINTS] = {};
 
-    // Motor between the PD law and the robot. real_motor_ is its state on the
-    // robot (seeds rollouts, like real_q_filt_). The step actuate() sent stays
-    // pending until the next call reports the velocity it ended at.
-    Motor      motor_;
-    MotorState real_motor_;
-    double     pending_ctrl_[NUM_JOINTS] = {};
-    bool       pending_ = false;
+    // Motor between the PD law and the robot, and the ctrl the most recent
+    // actuate() sent through it (applied_torque()).
+    Motor  motor_;
+    double last_ctrl_[NUM_JOINTS] = {};
 };

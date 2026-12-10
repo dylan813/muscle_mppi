@@ -49,9 +49,9 @@
 //   sample_min, ess
 //   and, last, the push columns for a task with a push: block (Pusher in common/harness.h).
 //   tau is the motor command (Hill torque minus driver damping) of the row's
-//   last physics step, before the torque limit and the motor's lag;
+//   last physics step, before the torque limit;
 //   tau_applied the torque the motor applied over that step (common/motor.h).
-//   With one physics step per control step and no motor lag, tau is computed
+//   With one physics step per control step, tau is computed
 //   from the previous row's state and tau_applied is tau within the limits.
 //   act_m* is the filtered activation that torque came from; act_cmd_m* is the
 //   command it was filtering toward (equal when activation dynamics are off).

@@ -56,15 +56,12 @@ default_control_effort_weights: &default_control_effort_weights
 # Without the block the PD law acts on q_des directly.
 #
 # Optional, any task (both variants, MotorParams in common/task_config.h): a
-# `motor:` block puts an actuator torque-bandwidth limit between the controller
-# and the robot (common/motor.h).
+# `motor:` block puts the driver's torque limit and velocity feedback between
+# the controller and the robot (common/motor.h).
 #   motor:
-#     lag:         first_order   # first_order | zero_order_hold; default first_order
-#     bandwidth:   .inf          # first_order: torque bandwidth (1/s); .inf = no lag
-#     update_rate: 100           # zero_order_hold: commands taken per second (Hz); 1/physics_dt divided by a whole number
 #     driver_kd:  [0, ...]   # 12 driver velocity-feedback gains added to the PD kd
 #     physics_dt: 0.002      # physics/actuator step (s); dt / whole number; default dt
-#     damping:    explicit   # explicit | implicit: how the motor's kd is integrated (zero_order_hold: explicit)
+#     damping:    explicit   # explicit | implicit: how the motor's kd is integrated
 # Without it the joints are driven directly.
 #
 # Optional, any task (both variants, PushParams in common/task_config.h): a

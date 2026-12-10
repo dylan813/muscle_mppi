@@ -52,13 +52,12 @@ struct RolloutCost {
 };
 
 // Everything a rollout reads besides the plan it scores: the state and
-// actuator state it starts from, and what step_cost() compares against.
+// activations it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
 // (solve_context()); score_plans() rolls plans out from any.
 struct RolloutContext {
     RobotState          state;
     double              activation[NUM_MUSCLES] = {};   // filtered activations (real_act_ at the solve)
-    MotorState          motor;                          // the motor's state (real_motor_ at the solve)
     std::vector<double> gait_ref;                       // horizon × NUM_MUSCLES; zeros without an active gait
     std::vector<double> gait_forces;                    // horizon × NUM_FOOT_FORCES: gait_ref's planned stance forces
 
@@ -102,7 +101,7 @@ public:
     // Joint damping the sim adds to its physical damping for the physics step
     // the most recent actuate() commanded (Motor::implicit_damping(), with the
     // muscles' force-velocity damping at that step). Set it every step.
-    double motor_damping(int j) const { return motor_.implicit_damping(j, pending_damping_[j]); }
+    double motor_damping(int j) const { return motor_.implicit_damping(j, last_damping_[j]); }
 
     // Call once per control tick, before update(). Advances through the task's
     // phases (see PhaseSequencer::advance() in common/gait.h).
@@ -123,7 +122,7 @@ public:
     const TaskConfig&   task_ref()      const { return task_; }
     const double*       activation()    const { return real_act_; }
     // Motor command of the most recent actuate(): Hill torque minus driver
-    // damping, before the torque limit and the motor's lag.
+    // damping, before the torque limit.
     const double*       torque()        const { return last_tau_; }
     // The activation command the most recent update() issued, before the
     // activation filter — activation() is what that command became.
@@ -131,9 +130,7 @@ public:
     // Torque the motor applied over the most recent actuate()'s step, given
     // `after`, the state that step ended at.
     void applied_torque(const RobotState& after, double tau[NUM_JOINTS]) const {
-        MotorState s = real_motor_;
-        if (pending_) motor_.applied(pending_ctrl_, pending_damping_, after.dq, s);
-        std::copy(s.tau, s.tau + NUM_JOINTS, tau);
+        motor_.applied(last_ctrl_, last_damping_, after.dq, tau);
     }
 
     // Analysis only: sync_sim_controller logs these; the controller never reads them.
@@ -215,9 +212,8 @@ private:
     // Advance d one control step under activation command act_cmd: per physics
     // step, activation dynamics, Hill torques and the muscles' damping from d's
     // joint state, the motor, then mj_step() on this thread's rollout_model().
-    // activation and motor carry the actuator state.
-    void step_model(mjData* d, const double act_cmd[NUM_MUSCLES], double activation[NUM_MUSCLES],
-                    MotorState& motor);
+    // activation carries the activation state.
+    void step_model(mjData* d, const double act_cmd[NUM_MUSCLES], double activation[NUM_MUSCLES]);
 
     // The model this thread steps rollouts with: its own copy when
     // damping_per_step_, else model_.
@@ -226,9 +222,6 @@ private:
     // Make a copy of model_ for every thread an OpenMP region can use
     // (omp_get_max_threads()); call before one starts. Only when damping_per_step_.
     void ensure_thread_models();
-
-    // Finish the motor's pending step with the velocity it ended at (state.dq).
-    void settle_motor(const RobotState& state);
 
     // Cost of d's state against c's goal and command, and gait_ref with its
     // planned stance forces gait_forces (one step of c.gait_ref and
@@ -268,14 +261,11 @@ private:
     // Motor command of the most recent actuate() (logged by sync_sim_controller).
     double last_tau_[NUM_JOINTS] = {};
 
-    // Motor between the Hill model and the robot. real_motor_ is its state on
-    // the robot (seeds rollouts, like real_act_). The step actuate() sent stays
-    // pending until the next call reports the velocity it ended at.
-    Motor      motor_;
-    MotorState real_motor_;
-    double     pending_ctrl_[NUM_JOINTS] = {};
-    double     pending_damping_[NUM_JOINTS] = {};   // muscles' damping the pending step was commanded with
-    bool       pending_ = false;
+    // Motor between the Hill model and the robot, and the step the most recent
+    // actuate() sent through it (applied_torque(), motor_damping()).
+    Motor  motor_;
+    double last_ctrl_[NUM_JOINTS] = {};
+    double last_damping_[NUM_JOINTS] = {};   // muscles' damping that step was commanded with
 
     // With the motor's damping implicit, the muscles' damping is MuJoCo joint
     // damping that changes every physics step, and joint damping lives in the
