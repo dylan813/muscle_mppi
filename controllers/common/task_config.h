@@ -77,14 +77,14 @@ struct TaskPhase {
     double goal_thresh  = 0.2;
     int    waiting_time = 0;   // extra dwell ticks within goal_thresh before advancing
 
-    // Optional per-phase override of TaskConfig::noise_sigma_act, applied while
+    // Optional per-phase override of TaskConfig::noise_sigma, applied while
     // this phase is active and reverted to the task-level baseline on the next
     // phase that doesn't set one. Mirrors RTWholeBodyMPPI's next_goal(), which
     // doubles thigh/calf exploration noise specifically during trot phases
-    // regardless of the task config's declared baseline. has_noise_sigma_act
+    // regardless of the task config's declared baseline. has_noise_sigma
     // distinguishes "not set" from a legitimate all-zero override.
-    double noise_sigma_act[NUM_JOINTS] = {};
-    bool   has_noise_sigma_act = false;
+    double noise_sigma[NUM_JOINTS] = {};
+    bool   has_noise_sigma = false;
 };
 
 struct MotionCommand {
@@ -186,7 +186,7 @@ struct TaskConfigBase {
     // Muscle: activation — both muscles of each antagonistic pair use this
     // joint's sigma, each with its own independent draw (BaseMPPI::sample_actions()).
     // PD: desired joint position in radians (BaseMPPIPD::sample_actions()).
-    double noise_sigma_act[NUM_JOINTS]   = {};
+    double noise_sigma[NUM_JOINTS]       = {};
 
     MotorParams  motor;
 

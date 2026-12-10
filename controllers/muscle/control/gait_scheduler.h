@@ -29,3 +29,22 @@ public:
             forces[k] = value(2 * NUM_JOINTS + k, ph);
     }
 };
+
+// Cycles through a joint-space gait table (gait_table_path(), common/gait.h):
+// rows 0..11 = joint positions, rows 12..23 = joint velocities. The joint
+// cost's reference (CostType::Joint, mppi_locomotion.h); the same reader as
+// PD's GaitSchedulerPD (pd/control/gait_scheduler_pd.h).
+class JointGaitScheduler : public GaitTable {
+public:
+    JointGaitScheduler() : GaitTable("JointGaitScheduler", 2 * NUM_JOINTS) {}
+
+    // Fill q_ref[NUM_JOINTS]/dq_ref[NUM_JOINTS] with joint position/velocity
+    // references at phase (phase_ + t_offset) % n_phases_.
+    void get_phase(int t_offset, double q_ref[NUM_JOINTS], double dq_ref[NUM_JOINTS]) const {
+        const int ph = column(t_offset);
+        for (int j = 0; j < NUM_JOINTS; ++j) {
+            q_ref[j]  = value(j, ph);
+            dq_ref[j] = value(NUM_JOINTS + j, ph);
+        }
+    }
+};

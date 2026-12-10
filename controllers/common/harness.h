@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <random>
@@ -354,6 +355,10 @@ struct SimSpec {
     std::string default_csv;    // output CSV when neither [output.csv] nor --name is given;
                                 // its folder is where --name <run> writes <run>.csv
 
+    // Required: builds the controller for [task] and [yaml], with any settings
+    // the sim took from its own flags.
+    std::function<std::unique_ptr<Controller>(const std::string& task, const std::string& yaml)> build;
+
     // Joint damping for the simulated model, matching the controller's rollout model.
     std::function<const double*(const Controller&)> joint_damping;
 
@@ -441,7 +446,8 @@ int run_sim(int argc, char** argv, const SimSpec<Controller>& spec)
     if (!trial_name.empty()) printf("Saving trial under: %s\n", trial_name.c_str());
 
     // ── load MPPI (also loads the model internally) ──────────────────────────
-    Controller mppi(task_name, yaml_path);
+    const std::unique_ptr<Controller> built = spec.build(task_name, yaml_path);
+    Controller& mppi = *built;
     if (spec.prepare && !spec.prepare(mppi)) return 1;
 
     // ── load a separate sim model/data ───────────────────────────────────────

@@ -176,7 +176,7 @@ void BaseMPPI::sample_actions() {
     for (int s = 0; s < task_.n_samples; ++s)
         for (int ti = 0; ti < H; ++ti) {
             for (int j = 0; j < NUM_JOINTS; ++j) {
-                const double sigma = task_.noise_sigma_act[j];
+                const double sigma = task_.noise_sigma[j];
                 for (int side = 0; side < 2; ++side) {
                     const int idx = s * H * NUM_MUSCLES + ti * NUM_MUSCLES + 2 * j + side;
                     const double v = trajectory_[ti * NUM_MUSCLES + 2 * j + side] + sigma * normal_(rng_);
@@ -205,7 +205,7 @@ void BaseMPPI::sample_actions_cubic() {
 
     for (int s = 0; s < task_.n_samples; ++s) {
         for (int j = 0; j < NUM_JOINTS; ++j) {
-            const double sigma = task_.noise_sigma_act[j];
+            const double sigma = task_.noise_sigma[j];
             for (int side = 0; side < 2; ++side) {
                 const int m = 2 * j + side;
                 for (int k = 0; k < K; ++k) {

@@ -1,7 +1,9 @@
 // Real-time controller: MPPILocomotion driving a robot over DDS, either the
 // unitree_mujoco simulator on this PC (interface "lo") or the Go2.
 //
-//   ./controller [interface] [task] [yaml] [--name <run>] [--plan-cost] [--tick-log] [--no-gif]
+//   ./controller [interface] [task] [yaml] --cost <activation|joint> [--name <run>] [--plan-cost] [--tick-log] [--no-gif]
+//
+// --cost (required) picks the cost MPPI plans with, as sync_sim_controller's.
 //
 // After Enter it stands the robot up (common/harness.h), then runs one control
 // step per task dt of the robot's clock (LowState tick, ms): read the state,
@@ -561,7 +563,8 @@ struct StepRow {
     double    fn_est[4] = {}, ft_est[4] = {};
 };
 
-// Columns. Those named as in sync_sim_controller mean the same, except:
+// Columns. Those named as in sync_sim_controller mean the same (the cost terms
+// too: the --cost type's), except:
 //   px/py/pz, vx/vy/vz    trunk origin, moved from the IMU the robot reports (imu_to_trunk())
 //   fn_est_*, ft_est_*    per-foot normal and tangential force (N), estimated from
 //                         the reading (rebuild()); sync_sim_controller's fn_*/ft_* are the simulator's own
@@ -593,8 +596,9 @@ struct StepRow {
 //   act_state_sim_ms  tick of actuate()'s reading minus state_tick_ms
 //   low/sport_age_wall_ms  wall time from each message's arrival to update()
 //   dq_jitter_j*      VelocityJitter over the step's ticks (rad/s)
-static void write_header(std::ostream& csv, bool plan_cost)
+static void write_header(std::ostream& csv, bool plan_cost, CostType cost)
 {
+    const std::vector<const char*> terms = cost_term_names(cost);
     csv << "t,px,py,pz,vx,vy,vz,qw,roll_deg,wx,wy,wz";
     for (int j = 0; j < NUM_JOINTS; ++j) csv << ",dq_j" << j;
     for (const char* name : {"fn_est_", "ft_est_"})
@@ -608,11 +612,11 @@ static void write_header(std::ostream& csv, bool plan_cost)
     std::vector<const char*> prefixes = {"cost_"};
     if (plan_cost) prefixes.push_back("plan_");
     for (const char* prefix : prefixes)
-        for (const char* term : {"pos", "orient", "vel", "ang_vel", "gait"})
+        for (const char* term : terms)
             csv << "," << prefix << term;
     csv << ",sample_min,ess,mppi_min,policy_min,policy_weight";
     for (const char* prefix : {"mppi_best_", "policy_best_"})
-        for (const char* term : {"pos", "orient", "vel", "ang_vel", "gait"})
+        for (const char* term : terms)
             csv << "," << prefix << term;
     csv << ",ref_dev_plan,ref_dev_mppi_best,ref_dev_policy_best";
 
@@ -622,12 +626,12 @@ static void write_header(std::ostream& csv, bool plan_cost)
     csv << "\n";
 }
 
-static void write_terms(std::ostream& csv, const CostTerms& c)
+static void write_terms(std::ostream& csv, CostType cost, const CostTerms& c)
 {
-    csv << "," << c.pos << "," << c.orient << "," << c.vel << "," << c.ang_vel << "," << c.gait;
+    for (double v : cost_term_values(cost, c)) csv << "," << v;
 }
 
-static void write_row(std::ostream& csv, const StepRow& row, int64_t handover_tick, bool plan_cost)
+static void write_row(std::ostream& csv, const StepRow& row, int64_t handover_tick, bool plan_cost, CostType cost)
 {
     // State columns as write_csv_row_base() (common/log.h) writes them.
     const RobotState& s = row.after.state;
@@ -650,12 +654,12 @@ static void write_row(std::ostream& csv, const StepRow& row, int64_t handover_ti
     for (const double* v : {row.tau_cmd, row.tau_pred, row.tau_sent, row.kd_sent, row.after.tau_sim})
         for (int j = 0; j < NUM_JOINTS; ++j) csv << "," << v[j];
 
-    write_terms(csv, row.cost);
-    if (plan_cost) write_terms(csv, row.plan);
+    write_terms(csv, cost, row.cost);
+    if (plan_cost) write_terms(csv, cost, row.plan);
     csv << "," << row.sample_min << "," << row.ess << "," << row.mppi_min << "," << row.policy_min
         << "," << row.policy_weight;
-    write_terms(csv, row.mppi_best);
-    write_terms(csv, row.policy_best);
+    write_terms(csv, cost, row.mppi_best);
+    write_terms(csv, cost, row.policy_best);
     csv << "," << row.ref_dev_plan << "," << row.ref_dev_mppi_best << "," << row.ref_dev_policy_best;
 
     csv << "," << row.after.tick / 1000.0 << "," << row.wall_t << "," << t / row.wall_t
@@ -698,11 +702,11 @@ static void record_step(StepRow& row, MPPILocomotion& mppi, const RobotState& ac
 // that reading is a fall, as sync_sim_controller defines it (has_fallen()).
 // Off the time-critical path: after the next step's command is sent.
 static bool finish_row(StepRow& row, RobotModel& rm, std::ostream& csv, std::ostream& qpos_log,
-                       int64_t handover_tick, bool plan_cost)
+                       int64_t handover_tick, bool plan_cost, CostType cost)
 {
     rebuild(rm, row.after);
     foot_contact_forces(rm.m, rm.d, rm.feet, row.fn_est, row.ft_est);
-    write_row(csv, row, handover_tick, plan_cost);
+    write_row(csv, row, handover_tick, plan_cost, cost);
     write_qpos_row(qpos_log, rm.m, rm.d);
     return has_fallen(rm.m, rm.d, rm.fall);
 }
@@ -725,11 +729,16 @@ static void end_step(StepRow& row, const Reading& after, double wall_t, MPPILoco
 int main(int argc, const char** argv)
 {
     std::vector<std::string> positional;
-    std::string run_name;
+    std::string run_name, cost_name;
     bool plan_cost = false, tick_log = false, make_gif = true;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
-        if (arg == "--plan-cost") {
+        if (arg == "--cost") {
+            if (i + 1 >= argc) { fprintf(stderr, "--cost needs activation or joint\n"); return 1; }
+            cost_name = argv[++i];
+        } else if (arg.rfind("--cost=", 0) == 0) {
+            cost_name = arg.substr(7);
+        } else if (arg == "--plan-cost") {
             plan_cost = true;
         } else if (arg == "--no-gif") {
             make_gif = false;
@@ -747,8 +756,10 @@ int main(int argc, const char** argv)
             positional.push_back(arg);
         }
     }
-    if (positional.size() > 3) {
-        fprintf(stderr, "Usage: controller [interface] [task] [yaml] [--name <run>] [--plan-cost] [--tick-log] [--no-gif]\n");
+    const std::optional<CostType> cost = parse_cost_type(cost_name);
+    if (positional.size() > 3 || !cost) {
+        fprintf(stderr, "Usage: controller [interface] [task] [yaml] --cost <activation|joint> [--name <run>] "
+                        "[--plan-cost] [--tick-log] [--no-gif]\n");
         return 1;
     }
     if (run_name.find("..") != std::string::npos || std::filesystem::path(run_name).is_absolute()) {
@@ -765,7 +776,7 @@ int main(int argc, const char** argv)
     printf("Task: %s  |  YAML: %s  |  CSV: %s  |  interface: %s\n",
            task_name.c_str(), yaml_path.c_str(), csv_path.c_str(), iface.c_str());
 
-    MPPILocomotion mppi(task_name, yaml_path);
+    MPPILocomotion mppi(task_name, yaml_path, *cost);
     const TaskConfig& task = mppi.task_ref();
     RobotModel rm;
     if (!load_robot_model(task.model_path, rm) || !supported(task, rm)) return 1;
@@ -773,7 +784,7 @@ int main(int argc, const char** argv)
     std::ofstream csv, qpos_log;
     const std::string qpos_path = qpos_path_for(csv_path);
     if (!open_output(csv_path, csv) || !open_output(qpos_path, qpos_log)) return 1;
-    write_header(csv, plan_cost);
+    write_header(csv, plan_cost, *cost);
 
     ChannelFactory::Instance()->Init(1, iface);
     RobotLink link(tick_log, rm.imu_offset);
@@ -855,7 +866,7 @@ int main(int argc, const char** argv)
         // previous step's row ends at r0, which also decides whether to stop.
         bool fell = false;
         if (row_open) {
-            fell = finish_row(row, rm, csv, qpos_log, handover_tick, plan_cost);
+            fell = finish_row(row, rm, csv, qpos_log, handover_tick, plan_cost, *cost);
             if (++rows_written % 100 == 0) { csv.flush(); qpos_log.flush(); }
         }
 
@@ -915,7 +926,7 @@ int main(int argc, const char** argv)
     if (row_open) {
         const Clock::time_point t_end = Clock::now();
         end_step(row, link.latest(), ms_between(handover_wall, t_end) / 1000.0, mppi, link);
-        finish_row(row, rm, csv, qpos_log, handover_tick, plan_cost);
+        finish_row(row, rm, csv, qpos_log, handover_tick, plan_cost, *cost);
         ++rows_written;
     }
     csv.close();

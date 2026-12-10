@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from learning.mppi import SYNC_SIM_CONTROLLER, repo_path, write_task_yaml
+from learning.mppi import COST_TYPE, SYNC_SIM_CONTROLLER, repo_path, write_task_yaml
 
 SETTINGS = Path(__file__).with_name("runtime.yaml")
 KEYS     = {"tasks_yaml", "num_threads", "policy"}
@@ -40,7 +40,7 @@ def run(task: str, out: Path, name: str, policy_overrides: dict, mppi_samples: i
                     policy, settings["num_threads"], mppi_samples)
 
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}   # renders the GIF (common/harness.h)
-    cmd = [str(SYNC_SIM_CONTROLLER), task, str(task_yaml.resolve()), str(csv.resolve())]
+    cmd = [str(SYNC_SIM_CONTROLLER), task, str(task_yaml.resolve()), str(csv.resolve()), "--cost", COST_TYPE]
     code = subprocess.run(cmd, env=env).returncode
     if code != 0:
         raise SystemExit(f"sync_sim_controller exited with {code}")

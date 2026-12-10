@@ -18,15 +18,6 @@ default_pd_quad: &default_pd_quad
   # task's stiff kp=55 PD law, showing up as visible bouncing/jitter.
   joint_damping: [1,2,2,  1,2,2,  1,2,2,  1,2,2]
 
-# RTWholeBodyMPPI's Q_diag[25:37] (joint-velocity gait tracking) and R_diag
-# (control-effort penalty on the PD-implied torque) — both 0.0 in the muscle
-# variant's tasks.yaml (never ported there) but present in RTWholeBodyMPPI's
-# own mppi_gait_config_walk.yml, so restored here for full fidelity.
-default_joint_vel_weights: &default_joint_vel_weights
-  [0.1,0.1,0.1,  0.1,0.1,0.1,  0.1,0.1,0.1,  0.1,0.1,0.1]
-default_control_effort_weights: &default_control_effort_weights
-  [0.001,0.001,0.001,  0.001,0.001,0.001,  0.001,0.001,0.001,  0.001,0.001,0.001]
-
 # -----------------------------------------------------------------------
 # Locomotion task
 #
@@ -39,12 +30,12 @@ default_control_effort_weights: &default_control_effort_weights
 # written by gait_gen/generate.py — or set gait_path directly to an explicit
 # TSV, which overrides desired_gait.
 #
-# noise_sigma_act and every cost.* weight below were verified against
+# noise_sigma and every cost.* weight below were verified against
 # RTWholeBodyMPPI's own mppi_gait_config_walk.yml and match it exactly:
 # noise_sigma [0.06,0.1,0.1]x4, and Q_diag -> pos_x/y/z 300/300/500,
 # orientation 400000, vel_x/y/z 1/1e-4/1e-4, ang_vel 1e-4,
-# gait_ref_weights 800 (Q_diag[7:19]), joint_vel_weights 0.1 (Q_diag[25:37]),
-# control_effort_weights 0.001 (R_diag). These are in the same units as the
+# joint 800 (Q_diag[7:19]), joint_vel 0.1 (Q_diag[25:37]),
+# torque 0.001 (R_diag). These are in the same units as the
 # reference (joint angle in radians), so they are not "muscle-variant numbers
 # awaiting a re-tune" — they are the reference's own tuned values.
 #
@@ -106,14 +97,14 @@ walk:
     vel_y:         0.0001     # lateral velocity tracking
     vel_z:         0.0001     # vertical velocity tracking
     ang_vel:       0.0001     # body angular velocity damping (x, y, z)
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]  # per-joint (FR/FL/RR/RL × hip/thigh/calf)
-    joint_vel_weights: *default_joint_vel_weights
-    control_effort_weights: *default_control_effort_weights
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]  # per-joint (FR/FL/RR/RL × hip/thigh/calf)
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   # goal_pos z = 0.32: the base-frame height (qpos z, what this controller's
   # pos_z measures, base_state()) the gait_gen tables stand Go2 at
   # (gait_gen/config.yaml: stance_height). A goal away from it pits pos_z
-  # (weight 500) directly against gait_ref_weights (800, pulling the legs into
+  # (weight 500) directly against joint (800, pulling the legs into
   # the gait's posture) — two strong terms with incompatible targets that the
   # solver cannot satisfy at once. Elevated-terrain tasks below add their
   # platform height to 0.32. cmd_vel = 0.3 m/s: the speed the walk table is
@@ -134,7 +125,7 @@ walk:
   nominal_pose: [0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763,  0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763]
 
   # Per-joint desired-joint-angle exploration noise (radians).
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   pd: *default_pd_quad
 
@@ -166,9 +157,9 @@ walk_rough:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
-    joint_vel_weights: *default_joint_vel_weights
-    control_effort_weights: *default_control_effort_weights
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 45.0
   phases:
@@ -180,7 +171,7 @@ walk_rough:
 
   nominal_pose: [0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763,  0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763]
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   pd: *default_pd_quad
 
@@ -206,9 +197,9 @@ guinea_fowl:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
-    joint_vel_weights: *default_joint_vel_weights
-    control_effort_weights: *default_control_effort_weights
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 30.0
   spawn_height_offset: 0.05
@@ -226,7 +217,7 @@ guinea_fowl:
 
   nominal_pose: [0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763,  0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763]
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   pd: *default_pd_quad
 
@@ -261,9 +252,9 @@ push_recovery:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
-    joint_vel_weights: *default_joint_vel_weights
-    control_effort_weights: *default_control_effort_weights
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 20.0
   end_on:       duration
@@ -282,7 +273,7 @@ push_recovery:
 
   nominal_pose: [0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763,  0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763]
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   pd: *default_pd_quad
 
@@ -310,9 +301,9 @@ push_down_recovery:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
-    joint_vel_weights: *default_joint_vel_weights
-    control_effort_weights: *default_control_effort_weights
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 20.0
   end_on:       duration
@@ -335,6 +326,6 @@ push_down_recovery:
 
   nominal_pose: [0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763,  0.00571868, 0.608813, -1.21763,  -0.00571868, 0.608813, -1.21763]
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   pd: *default_pd_quad

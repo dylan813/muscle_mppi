@@ -140,7 +140,7 @@ void load_gaits(std::unordered_map<std::string, Gait>& gaits, GaitPathOf path_of
 // the current phase and MotionCommand, the active gait, and whether the robot
 // is dwelling at a waypoint. Gait is the variant's scheduler (GaitScheduler /
 // GaitSchedulerPD). Anything that depends on the variant's action space (e.g.
-// the per-phase noise_sigma_act override) is applied by the controller, using
+// the per-phase noise_sigma override) is applied by the controller, using
 // current_phase() whenever init()/advance() report a new phase.
 //
 // Thread-safety: the accessors are read-only and safe from parallel rollouts;

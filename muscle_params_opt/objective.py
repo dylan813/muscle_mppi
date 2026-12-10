@@ -59,6 +59,10 @@ BASE_YAML  = os.path.join(REPO_ROOT, "controllers", "muscle", "utils", "tasks.ya
 
 SIM_TIMEOUT = 120  # seconds before killing a runaway sync_sim_controller
 
+# The cost MPPI plans with (sync_sim_controller --cost). Activation: each
+# candidate's gaits reach the sim as gait_path activation gaits.
+COST_TYPE = "activation"
+
 # Per infeasible phase penalty — must dominate any feasible fitness value so
 # CMA-ES always prefers feasible candidates. sync_sim_controller is skipped entirely.
 INFEASIBLE_PENALTY_PER_PHASE = 5e4
@@ -95,8 +99,8 @@ FALL_LINE = "Robot fell at t="
 TRANSIENT_SECS = 2.0
 
 # step_cost() terms scored, as sync_sim_controller's CSV columns (weights already applied).
-# Left out: cost_ang_vel and cost_gait.
-FITNESS_TERMS = ["cost_pos", "cost_orient", "cost_vel"]
+# Left out: cost_ang_vel and cost_activation.
+FITNESS_TERMS = ["cost_pos", "cost_orientation", "cost_vel"]
 
 # Task settings applied to walk in each candidate's YAML, so tasks.yaml's walk
 # keeps its own. Goal x and SIM_DURATION are those of the July 2026 FVmax-sweep
@@ -256,7 +260,7 @@ def evaluate(x, worker_id=0, verbose=False):
         csv_path  = os.path.join(tmp_dir, "sim.csv")
 
         # Run sync_sim_controller
-        cmd = [SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path, "--no-gif"]   # no per-candidate GIF
+        cmd = [SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path, "--cost", COST_TYPE, "--no-gif"]   # no per-candidate GIF
         try:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=SIM_TIMEOUT
@@ -315,7 +319,7 @@ def render_rollout(x):
         gif_path  = os.path.join(tmp_dir, "sim.gif")
 
         try:
-            result = subprocess.run([SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path],
+            result = subprocess.run([SYNC_SIM_CONTROLLER, "walk", yaml_path, csv_path, "--cost", COST_TYPE],
                                     capture_output=True, text=True, timeout=SIM_TIMEOUT)
         except subprocess.TimeoutExpired:
             return None

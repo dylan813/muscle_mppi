@@ -19,6 +19,9 @@ struct CostWeights {
     double vel_y       = 0.0;  // body-frame y-velocity tracking (lateral)
     double vel_z       = 0.0;  // body-frame z-velocity tracking (vertical)
     double ang_vel     = 0.0;  // body-frame angular velocity damping (x, y, z equally)
+
+    // Per-joint weights. YAML keys drop the _weights suffix;
+    // gait_ref_weights' key is joint, control_effort_weights' key is torque.
     double gait_ref_weights[NUM_JOINTS]      = {};  // per-joint gait joint-angle tracking (Q_diag[7:19])
     double joint_vel_weights[NUM_JOINTS]     = {};  // per-joint gait joint-velocity tracking (Q_diag[25:37])
     double control_effort_weights[NUM_JOINTS] = {}; // per-joint penalty on the PD-implied torque (R_diag)
@@ -163,8 +166,8 @@ private:
     // definition in mppi_locomotion_pd.cpp.
     void base_state(mjData* d, double pos[3], double vel_body[3]) const;
 
-    // Write the active phase's noise_sigma_act override (or the YAML baseline,
-    // if it has none) into task_.noise_sigma_act, which sample_actions() reads.
+    // Write the active phase's noise_sigma override (or the YAML baseline,
+    // if it has none) into task_.noise_sigma, which sample_actions() reads.
     void apply_phase_noise();
 
     PDParams       pd_;
@@ -173,10 +176,10 @@ private:
     // Phase sequence, gaits and current command.
     PhaseSequencer<GaitSchedulerPD> phases_;
 
-    // task_.noise_sigma_act as loaded from YAML, snapshotted before any phase
+    // task_.noise_sigma as loaded from YAML, snapshotted before any phase
     // override, so "no override" always restores the true baseline rather than
     // whatever a previous phase left behind.
-    double base_noise_sigma_act_[NUM_JOINTS] = {};
+    double base_noise_sigma_[NUM_JOINTS] = {};
 
     // What the most recent update() planned from: every rollout of that solve
     // started here (the goal-facing target held fixed across the batch), and

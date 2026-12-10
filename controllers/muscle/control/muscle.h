@@ -185,6 +185,34 @@ inline void hill_factors(const double q[NUM_JOINTS], const double dq[NUM_JOINTS]
     }
 }
 
+// Joint torques the antagonistic muscle pairs produce at (q, dq) with these
+// activations (interleaved per joint, as below). Hill factors (including
+// ablated components) from hill_factors().
+inline void hill_torques(
+    const double        activation[NUM_MUSCLES],
+    const double        q[NUM_JOINTS],
+    const double        dq[NUM_JOINTS],
+    const MuscleParams& p,
+    double              tau_out[NUM_JOINTS])
+{
+    HillFactors f;
+    hill_factors(q, dq, p, f);
+
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        double r1, r2;
+        moment_arms(p, j, r1, r2);
+
+        const int m1 = 2 * j, m2 = 2 * j + 1;
+
+        // Total force per muscle (normalized), scaled to Newtons by peak_force.
+        const double F1 = (f.fl_active[m1] * f.fv[m1] * activation[m1] + f.fl_passive[m1]) * p.peak_force[j];
+        const double F2 = (f.fl_active[m2] * f.fv[m2] * activation[m2] + f.fl_passive[m2]) * p.peak_force[j];
+
+        // Net joint torque: minus because muscles pull (matching MuJoCo convention).
+        tau_out[j] = -(F1 * r1 + F2 * r2);
+    }
+}
+
 // Compute joint torques from antagonistic muscle pairs.
 //
 // Action layout (act_cmd, activation): interleaved per joint:
@@ -194,7 +222,7 @@ inline void hill_factors(const double q[NUM_JOINTS], const double dq[NUM_JOINTS]
 // activation = command, when MuscleParams::activation_dynamics is off),
 // discretized exactly (filter_alpha(), common/activation_dynamics.h).
 // dt must be the physics timestep (task_.motor.physics_dt), not the control period.
-// Hill factors (including ablated components) from hill_factors().
+// Torques from hill_torques() at the filtered activations.
 inline void hill_compute_torques(
     const double        act_cmd[NUM_MUSCLES],
     const double        q[NUM_JOINTS],
@@ -213,22 +241,7 @@ inline void hill_compute_torques(
     activation_dynamics(ctrl, activation, NUM_MUSCLES, alpha);
     for (int m = 0; m < NUM_MUSCLES; ++m) activation[m] = std::clamp(activation[m], 0.0, 1.0);
 
-    HillFactors f;
-    hill_factors(q, dq, p, f);
-
-    for (int j = 0; j < NUM_JOINTS; ++j) {
-        double r1, r2;
-        moment_arms(p, j, r1, r2);
-
-        const int m1 = 2 * j, m2 = 2 * j + 1;
-
-        // Total force per muscle (normalized), scaled to Newtons by peak_force.
-        const double F1 = (f.fl_active[m1] * f.fv[m1] * activation[m1] + f.fl_passive[m1]) * p.peak_force[j];
-        const double F2 = (f.fl_active[m2] * f.fv[m2] * activation[m2] + f.fl_passive[m2]) * p.peak_force[j];
-
-        // Net joint torque: minus because muscles pull (matching MuJoCo convention).
-        tau_out[j] = -(F1 * r1 + F2 * r2);
-    }
+    hill_torques(activation, q, dq, p, tau_out);
 }
 
 // Damping each muscle pair puts on its joint at (q, dq) with these activations

@@ -7,10 +7,15 @@
 //
 //   <prefix>_state.npy       (N, 37)                    RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12
 //   <prefix>_activation.npy  (N, NUM_MUSCLES)           filtered activations
-//   <prefix>_gait_ref.npy    (N, horizon, NUM_MUSCLES)  gait reference per horizon step
-//   <prefix>_gait_forces.npy (N, horizon, NUM_FOOT_FORCES) its planned stance forces per horizon step
 //   <prefix>_goal.npy        (N, 9)                     goal_quat 4, command goal_pos 3, vx, vy
 //   <prefix>_plan.npy        (N, horizon, NUM_MUSCLES)  the plan update() chose
+// and the gait references of the run's cost type (gait_ref_files()):
+//   CostType::Activation
+//   <prefix>_gait_ref.npy    (N, horizon, NUM_MUSCLES)  activation reference per horizon step
+//   <prefix>_gait_forces.npy (N, horizon, NUM_FOOT_FORCES) its planned stance forces per horizon step
+//   CostType::Joint
+//   <prefix>_gait_ref_q.npy  (N, horizon, NUM_JOINTS)   joint angle reference per horizon step
+//   <prefix>_gait_ref_dq.npy (N, horizon, NUM_JOINTS)   joint velocity reference per horizon step
 
 #include <algorithm>
 #include <stdexcept>
@@ -24,23 +29,45 @@
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
 constexpr int kContextGoalSize  = 4 + 3 + 2;
 
-inline const std::vector<std::string>& context_file_suffixes()
+// A gait reference file: the RolloutContext vector it holds, `width` values
+// per horizon step.
+struct GaitRefFile {
+    const char*                          suffix;
+    int                                  width;
+    std::vector<double> RolloutContext::* field;
+};
+
+inline std::vector<GaitRefFile> gait_ref_files(CostType type)
 {
-    static const std::vector<std::string> suffixes = {
-        "_state.npy", "_activation.npy", "_gait_ref.npy", "_gait_forces.npy", "_goal.npy",
-        "_plan.npy"};
+    if (type == CostType::Activation)
+        return {{"_gait_ref.npy",    NUM_MUSCLES,     &RolloutContext::gait_ref},
+                {"_gait_forces.npy", NUM_FOOT_FORCES, &RolloutContext::gait_forces}};
+    return {{"_gait_ref_q.npy",  NUM_JOINTS, &RolloutContext::gait_ref_q},
+            {"_gait_ref_dq.npy", NUM_JOINTS, &RolloutContext::gait_ref_dq}};
+}
+
+// Every file either cost type writes, to clear a prefix before a run.
+inline std::vector<std::string> context_file_suffixes()
+{
+    std::vector<std::string> suffixes = {"_state.npy", "_activation.npy", "_goal.npy", "_plan.npy"};
+    for (CostType type : {CostType::Activation, CostType::Joint})
+        for (const GaitRefFile& f : gait_ref_files(type)) suffixes.push_back(f.suffix);
     return suffixes;
 }
 
 class ContextWriter {
 public:
-    ContextWriter(const std::string& prefix, int horizon)
+    ContextWriter(const std::string& prefix, int horizon, CostType type)
         : state_(prefix + "_state.npy", {kContextStateSize}, NpyDtype::Float64),
           activation_(prefix + "_activation.npy", {NUM_MUSCLES}, NpyDtype::Float64),
-          gait_ref_(prefix + "_gait_ref.npy", {horizon, NUM_MUSCLES}, NpyDtype::Float64),
-          gait_forces_(prefix + "_gait_forces.npy", {horizon, NUM_FOOT_FORCES}, NpyDtype::Float64),
           goal_(prefix + "_goal.npy", {kContextGoalSize}, NpyDtype::Float64),
-          plan_(prefix + "_plan.npy", {horizon, NUM_MUSCLES}, NpyDtype::Float64) {}
+          plan_(prefix + "_plan.npy", {horizon, NUM_MUSCLES}, NpyDtype::Float64),
+          gait_ref_files_(gait_ref_files(type))
+    {
+        gait_refs_.reserve(gait_ref_files_.size());
+        for (const GaitRefFile& f : gait_ref_files_)
+            gait_refs_.emplace_back(prefix + f.suffix, std::vector<int>{horizon, f.width}, NpyDtype::Float64);
+    }
 
     void append(const RolloutContext& c, const std::vector<double>& plan)
     {
@@ -61,30 +88,36 @@ public:
 
         state_.append(state.data());
         activation_.append(c.activation);
-        gait_ref_.append(c.gait_ref.data());
-        gait_forces_.append(c.gait_forces.data());
         goal_.append(goal.data());
         plan_.append(plan.data());
+        for (size_t i = 0; i < gait_refs_.size(); ++i)
+            gait_refs_[i].append((c.*gait_ref_files_[i].field).data());
     }
 
 private:
-    NpyWriter state_, activation_, gait_ref_, gait_forces_, goal_, plan_;
+    NpyWriter state_, activation_, goal_, plan_;
+    std::vector<GaitRefFile> gait_ref_files_;
+    std::vector<NpyWriter>   gait_refs_;   // one per gait_ref_files_ entry
 };
 
-// The files at prefix, loaded once; read() gives any row's context and the
-// plan it chose. The constructor throws if a file is missing, or its shape
-// doesn't match horizon or the other files' row count.
+// The files at prefix, written under cost type `type`, loaded once; read()
+// gives any row's context and the plan it chose. The constructor throws if a
+// file is missing, or its shape doesn't match horizon or the other files' row count.
 class ContextReader {
 public:
-    ContextReader(const std::string& prefix, int horizon)
+    ContextReader(const std::string& prefix, int horizon, CostType type)
         : state_(load(prefix, "_state.npy", {kContextStateSize})),
           activation_(load(prefix, "_activation.npy", {NUM_MUSCLES})),
-          gait_ref_(load(prefix, "_gait_ref.npy", {horizon, NUM_MUSCLES})),
-          gait_forces_(load(prefix, "_gait_forces.npy", {horizon, NUM_FOOT_FORCES})),
           goal_(load(prefix, "_goal.npy", {kContextGoalSize})),
-          plan_(load(prefix, "_plan.npy", {horizon, NUM_MUSCLES}))
+          plan_(load(prefix, "_plan.npy", {horizon, NUM_MUSCLES})),
+          gait_ref_files_(gait_ref_files(type))
     {
-        for (const NpyArray* a : {&activation_, &gait_ref_, &gait_forces_, &goal_, &plan_})
+        for (const GaitRefFile& f : gait_ref_files_)
+            gait_refs_.push_back(load(prefix, f.suffix, {horizon, f.width}));
+
+        std::vector<const NpyArray*> arrays = {&activation_, &goal_, &plan_};
+        for (const NpyArray& a : gait_refs_) arrays.push_back(&a);
+        for (const NpyArray* a : arrays)
             if (a->shape[0] != rows())
                 throw std::runtime_error("ContextReader: the files at " + prefix + " hold different row counts");
     }
@@ -114,7 +147,9 @@ private:
         return a.values.data() + static_cast<size_t>(row) * row_size(a);
     }
 
-    NpyArray state_, activation_, gait_ref_, gait_forces_, goal_, plan_;
+    NpyArray state_, activation_, goal_, plan_;
+    std::vector<GaitRefFile> gait_ref_files_;
+    std::vector<NpyArray>    gait_refs_;   // one per gait_ref_files_ entry
 };
 
 inline RolloutContext ContextReader::read(int row, std::vector<double>& plan) const
@@ -138,11 +173,10 @@ inline RolloutContext ContextReader::read(int row, std::vector<double>& plan) co
     const double* activation = row_start(activation_, row);
     std::copy(activation, activation + NUM_MUSCLES, c.activation);
 
-    const double* gait_ref = row_start(gait_ref_, row);
-    c.gait_ref.assign(gait_ref, gait_ref + row_size(gait_ref_));
-
-    const double* gait_forces = row_start(gait_forces_, row);
-    c.gait_forces.assign(gait_forces, gait_forces + row_size(gait_forces_));
+    for (size_t i = 0; i < gait_refs_.size(); ++i) {
+        const double* ref = row_start(gait_refs_[i], row);
+        (c.*gait_ref_files_[i].field).assign(ref, ref + row_size(gait_refs_[i]));
+    }
 
     const double* goal = row_start(goal_, row);
     std::copy(goal, goal + 4, c.goal_quat);

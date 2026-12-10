@@ -24,8 +24,8 @@
 //           plan_from_knots(), at the selected row. Needs a Select first.
 //   ScoreTerms  as Score. Reply: int32 T, then per plan T + 2 float64: the cost
 //           (as Score), valid (1; 0 when the rollout went non-finite and the cost
-//           is MPPI's 1e6), and the T cost terms pos, orient, vel, ang_vel, gait,
-//           joint_vel, effort.
+//           is MPPI's 1e6), and the T cost terms pos, orientation, vel, ang_vel, joint,
+//           joint_vel, torque.
 
 #include <cstdint>
 #include <cstdio>

@@ -145,6 +145,9 @@ int main(int argc, char** argv)
     if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
     SimSpec<MPPILocomotionPD> spec;
+    spec.build = [](const std::string& task, const std::string& yaml) {
+        return std::make_unique<MPPILocomotionPD>(task, yaml);
+    };
 
     if (!samples_prefix.empty()) {
         spec.prepare = [](MPPILocomotionPD& mppi) {

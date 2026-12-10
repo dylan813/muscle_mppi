@@ -183,7 +183,7 @@ void BaseMPPIPD::sample_actions() {
     for (int s = 0; s < task_.n_samples; ++s)
         for (int ti = 0; ti < H; ++ti) {
             for (int j = 0; j < NUM_JOINTS; ++j) {
-                const double sigma = task_.noise_sigma_act[j];
+                const double sigma = task_.noise_sigma[j];
                 const int idx = s * H * NUM_JOINTS + ti * NUM_JOINTS + j;
                 const double v = trajectory_[ti * NUM_JOINTS + j] + sigma * normal_(rng_);
                 actions_[idx] = std::clamp(v, action_lo_[j], action_hi_[j]);
@@ -212,7 +212,7 @@ void BaseMPPIPD::sample_actions_cubic() {
 
     for (int s = 0; s < task_.n_samples; ++s) {
         for (int j = 0; j < NUM_JOINTS; ++j) {
-            const double sigma = task_.noise_sigma_act[j];
+            const double sigma = task_.noise_sigma[j];
             for (int k = 0; k < K; ++k) {
                 const int t_idx = static_cast<int>(knot_x_[k]);
                 const double noise = sigma * normal_(rng_);

@@ -4,13 +4,17 @@
 // worrying about latency.
 //
 // Run from any directory (e.g. controllers/build/):
-//   ./sync_sim_controller [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif] [--dataset <prefix>]
-//              [--contexts <prefix>] [--samples <prefix>]
-//   ./sync_sim_controller walk_rough --name rough_test1   # -> analysis/data/sync_sim/rough_test1.csv/_qpos.csv/.gif
+//   ./sync_sim_controller [task] [yaml] [output.csv] --cost <activation|joint> [--name <run>] [--save <name>]
+//              [--no-gif] [--dataset <prefix>] [--contexts <prefix>] [--samples <prefix>]
+//   ./sync_sim_controller walk_rough --cost activation --name rough_test1   # -> analysis/data/sync_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/muscle/utils/tasks.yaml and write to
 // analysis/data/sync_sim/sync_sim.csv (created on first run if missing), both
 // resolved against the repo root (common/task_config.h). An explicit [yaml] or
 // [output.csv] is relative to the current directory, as usual.
+//
+// --cost (required) picks the cost MPPI plans with, and the task's
+// cost_activation or cost_joint block it is weighted by (CostType in
+// control/mppi_locomotion.h).
 //
 // --save copies this run's CSVs, once it finishes, into
 // analysis/log/trials/<name>/trial_NNN/ — one directory per run, so
@@ -45,9 +49,13 @@
 //   fn_FR..fn_RL, ft_FR..ft_RL, solve_ms, act_m0..act_m{NUM_MUSCLES-1},
 //   act_cmd_m0..act_cmd_m{NUM_MUSCLES-1}, fl_active_m*, fv_m*, fl_passive_m*,
 //   tau_j0..tau_j{NUM_JOINTS-1}, tau_applied_j0..tau_applied_j{NUM_JOINTS-1},
-//   cost_{pos,orient,vel,ang_vel,gait}, plan_{pos,orient,vel,ang_vel,gait},
-//   sample_min, ess
+//   cost_<term>, plan_<term>, sample_min, ess, mppi_min, policy_min, policy_weight,
+//   mppi_best_<term>, policy_best_<term>, ref_dev_plan, ref_dev_mppi_best, ref_dev_policy_best
 //   and, last, the push columns for a task with a push: block (Pusher in common/harness.h).
+//   <term> runs over the --cost type's terms (cost_term_names() in mppi_locomotion.h):
+//     activation   pos, orientation, vel, ang_vel, activation
+//     joint        pos, orientation, vel, ang_vel, joint, joint_vel, torque
+//   ref_dev_* are NaN with --cost joint.
 //   tau is the motor command (Hill torque minus driver damping) of the row's
 //   last physics step, before the torque limit;
 //   tau_applied the torque the motor applied over that step (common/motor.h).
@@ -111,11 +119,11 @@ struct Dataset {
     }
 };
 
-// Moves argv into rest, except `<flag> <prefix>` (or `<flag>=<prefix>`), which
-// goes to prefix, so run_sim() (shared with the PD sim) never sees it.
-// Returns false if the prefix is missing.
-static bool take_prefix_arg(int argc, char** argv, const std::string& flag, std::vector<char*>& rest,
-                            std::string& prefix)
+// Moves argv into rest, except `<flag> <value>` (or `<flag>=<value>`), which
+// goes to value, so run_sim() (shared with the PD sim) never sees it.
+// Returns false if the value is missing; `what` names it in the message.
+static bool take_flag_arg(int argc, char** argv, const std::string& flag, const char* what,
+                          std::vector<char*>& rest, std::string& value)
 {
     for (int i = 0; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -126,9 +134,9 @@ static bool take_prefix_arg(int argc, char** argv, const std::string& flag, std:
             continue;
         }
 
-        prefix = joined ? arg.substr(flag.size() + 1) : (i + 1 < argc ? argv[++i] : "");
-        if (prefix.empty()) {
-            fprintf(stderr, "%s needs a file prefix\n", flag.c_str());
+        value = joined ? arg.substr(flag.size() + 1) : (i + 1 < argc ? argv[++i] : "");
+        if (value.empty()) {
+            fprintf(stderr, "%s needs %s\n", flag.c_str(), what);
             return false;
         }
     }
@@ -154,15 +162,25 @@ static void create_folders(const std::string& prefix)
 
 int main(int argc, char** argv)
 {
-    std::vector<char*> without_dataset, without_contexts, args;
-    std::string dataset_prefix, contexts_prefix, samples_prefix;
-    if (!take_prefix_arg(argc, argv, "--dataset", without_dataset, dataset_prefix)) return 1;
-    if (!take_prefix_arg(static_cast<int>(without_dataset.size()), without_dataset.data(), "--contexts",
-                         without_contexts, contexts_prefix))
+    std::vector<char*> without_cost, without_dataset, without_contexts, args;
+    std::string cost_name, dataset_prefix, contexts_prefix, samples_prefix;
+    if (!take_flag_arg(argc, argv, "--cost", "activation or joint", without_cost, cost_name)) return 1;
+    if (!take_flag_arg(static_cast<int>(without_cost.size()), without_cost.data(), "--dataset", "a file prefix",
+                       without_dataset, dataset_prefix))
         return 1;
-    if (!take_prefix_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
-                         args, samples_prefix))
+    if (!take_flag_arg(static_cast<int>(without_dataset.size()), without_dataset.data(), "--contexts",
+                       "a file prefix", without_contexts, contexts_prefix))
         return 1;
+    if (!take_flag_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
+                       "a file prefix", args, samples_prefix))
+        return 1;
+
+    const std::optional<CostType> cost = parse_cost_type(cost_name);
+    if (!cost) {
+        fprintf(stderr, "--cost activation|joint is required (got '%s')\n", cost_name.c_str());
+        return 1;
+    }
+
     std::unique_ptr<Dataset>       dataset;
     std::unique_ptr<ContextWriter> contexts;
     std::unique_ptr<SampleWriter>  samples;
@@ -172,6 +190,9 @@ int main(int argc, char** argv)
     if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
     SimSpec<MPPILocomotion> spec;
+    spec.build = [cost_type = *cost](const std::string& task, const std::string& yaml) {
+        return std::make_unique<MPPILocomotion>(task, yaml, cost_type);
+    };
 
     if (!samples_prefix.empty()) {
         spec.prepare = [](MPPILocomotion& mppi) {
@@ -197,7 +218,8 @@ int main(int argc, char** argv)
     // Trunk origin (free joint qpos[0:3]), which step_cost() scores, as pd_sync_sim_controller logs.
     spec.log_position = [](const mjModel*, mjData* d, int) -> const double* { return d->qpos; };
 
-    spec.extra_header = [](std::ostream& csv) {
+    const std::vector<const char*> terms = cost_term_names(*cost);
+    spec.extra_header = [&terms](std::ostream& csv) {
         for (int m = 0; m < NUM_MUSCLES; ++m) csv << ",act_m" << m;
         for (int m = 0; m < NUM_MUSCLES; ++m) csv << ",act_cmd_m" << m;
         for (const char* factor : {"fl_active", "fv", "fl_passive"})
@@ -205,11 +227,11 @@ int main(int argc, char** argv)
         for (int j = 0; j < NUM_JOINTS; ++j)  csv << ",tau_j" << j;
         for (int j = 0; j < NUM_JOINTS; ++j)  csv << ",tau_applied_j" << j;
         for (const char* prefix : {"cost_", "plan_"})
-            for (const char* term : {"pos", "orient", "vel", "ang_vel", "gait"})
+            for (const char* term : terms)
                 csv << "," << prefix << term;
         csv << ",sample_min,ess,mppi_min,policy_min,policy_weight";
         for (const char* prefix : {"mppi_best_", "policy_best_"})
-            for (const char* term : {"pos", "orient", "vel", "ang_vel", "gait"})
+            for (const char* term : terms)
                 csv << "," << prefix << term;
         csv << ",ref_dev_plan,ref_dev_mppi_best,ref_dev_policy_best";
     };
@@ -228,12 +250,13 @@ int main(int argc, char** argv)
         mppi.applied_torque(state, applied);
         for (int j = 0; j < NUM_JOINTS; ++j) csv << "," << applied[j];
 
-        for (const CostTerms& c : {mppi.executed_cost(state), mppi.plan_cost()})
-            csv << "," << c.pos << "," << c.orient << "," << c.vel << "," << c.ang_vel << "," << c.gait;
+        const auto write_terms = [&csv, &mppi](const CostTerms& c) {
+            for (double v : cost_term_values(mppi.cost_type(), c)) csv << "," << v;
+        };
+        for (const CostTerms& c : {mppi.executed_cost(state), mppi.plan_cost()}) write_terms(c);
         csv << "," << mppi.sample_min() << "," << mppi.ess() << "," << mppi.mppi_min() << "," << mppi.policy_min()
             << "," << mppi.policy_weight();
-        for (const CostTerms& c : {mppi.mppi_best_terms(), mppi.policy_best_terms()})
-            csv << "," << c.pos << "," << c.orient << "," << c.vel << "," << c.ang_vel << "," << c.gait;
+        for (const CostTerms& c : {mppi.mppi_best_terms(), mppi.policy_best_terms()}) write_terms(c);
         csv << "," << mppi.ref_dev_plan() << "," << mppi.ref_dev_mppi_best() << "," << mppi.ref_dev_policy_best();
 
         // Both sets of files open with the first row: the horizon comes from the
@@ -248,7 +271,7 @@ int main(int argc, char** argv)
         if (!contexts_prefix.empty()) {
             if (!contexts) {
                 create_folders(contexts_prefix);
-                contexts = std::make_unique<ContextWriter>(contexts_prefix, mppi.task_ref().horizon);
+                contexts = std::make_unique<ContextWriter>(contexts_prefix, mppi.task_ref().horizon, mppi.cost_type());
             }
             contexts->append(mppi.solve_context(), mppi.plan());
         }

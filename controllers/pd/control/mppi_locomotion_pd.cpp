@@ -37,18 +37,29 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
         cost_.vel_y       = c["vel_y"]       ? c["vel_y"].as<double>()       : 0.0;
         cost_.vel_z       = c["vel_z"]       ? c["vel_z"].as<double>()       : 0.0;
         cost_.ang_vel     = c["ang_vel"]     ? c["ang_vel"].as<double>()     : 0.0;
-        if (c["gait_ref_weights"]) {
-            const auto& gw = c["gait_ref_weights"];
+
+        // Renamed keys, as (old, new). Loading skips unknown keys, so an old
+        // one would otherwise leave its weights at 0.
+        static const std::pair<const char*, const char*> renamed[] = {
+            {"gait_ref_weights", "joint"}, {"gait_ref", "joint"}, {"joint_vel_weights", "joint_vel"},
+            {"control_effort_weights", "torque"}};
+        for (const auto& [old_key, new_key] : renamed)
+            if (c[old_key])
+                throw std::runtime_error("Task '" + task_name + "': cost." + old_key + " is renamed " + new_key
+                                         + ". Update " + yaml_path);
+
+        if (c["joint"]) {
+            const auto& gw = c["joint"];
             for (int j = 0; j < NUM_JOINTS; ++j)
                 cost_.gait_ref_weights[j] = gw[j].as<double>();
         }
-        if (c["joint_vel_weights"]) {
-            const auto& jv = c["joint_vel_weights"];
+        if (c["joint_vel"]) {
+            const auto& jv = c["joint_vel"];
             for (int j = 0; j < NUM_JOINTS; ++j)
                 cost_.joint_vel_weights[j] = jv[j].as<double>();
         }
-        if (c["control_effort_weights"]) {
-            const auto& ce = c["control_effort_weights"];
+        if (c["torque"]) {
+            const auto& ce = c["torque"];
             for (int j = 0; j < NUM_JOINTS; ++j)
                 cost_.control_effort_weights[j] = ce[j].as<double>();
         }
@@ -58,7 +69,7 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
     // then apply phase 0's noise override against the YAML baseline. A phase's
     // desired_gait label is the joint-space table gait_gen/gaits/<label>.tsv
     // (gait_table_path(), common/gait.h), tracked as is.
-    std::memcpy(base_noise_sigma_act_, task_.noise_sigma_act, sizeof(base_noise_sigma_act_));
+    std::memcpy(base_noise_sigma_, task_.noise_sigma, sizeof(base_noise_sigma_));
     phases_.init(task_.phases, gait_table_path);
     apply_phase_noise();
 
@@ -142,13 +153,13 @@ void MPPILocomotionPD::actuate(const RobotState& state, double ctrl[NUM_JOINTS])
 
 void MPPILocomotionPD::apply_phase_noise()
 {
-    // Per-phase noise_sigma_act override, falling back to the task-level
+    // Per-phase noise_sigma override, falling back to the task-level
     // baseline.
     const TaskPhase* p = phases_.current_phase();
-    if (p && p->has_noise_sigma_act)
-        std::memcpy(task_.noise_sigma_act, p->noise_sigma_act, sizeof(task_.noise_sigma_act));
+    if (p && p->has_noise_sigma)
+        std::memcpy(task_.noise_sigma, p->noise_sigma, sizeof(task_.noise_sigma));
     else
-        std::memcpy(task_.noise_sigma_act, base_noise_sigma_act_, sizeof(task_.noise_sigma_act));
+        std::memcpy(task_.noise_sigma, base_noise_sigma_, sizeof(task_.noise_sigma));
 }
 
 // ============================================================================
@@ -370,7 +381,7 @@ void MPPILocomotionPD::update(const RobotState& state)
         double q_filt_l[NUM_JOINTS];
         std::memcpy(q_filt_l, real_q_filt_, NUM_JOINTS * sizeof(double));
 
-        double c_pos = 0, c_orient = 0, c_vel = 0, c_gait = 0, c_jvel = 0, c_effort = 0;
+        double c_pos = 0, c_orient = 0, c_vel = 0, c_ang_vel = 0, c_gait = 0, c_jvel = 0, c_effort = 0;
 
         for (int t = 0; t < task_.horizon; ++t) {
             double q_l[NUM_JOINTS], dq_l[NUM_JOINTS];
@@ -399,7 +410,7 @@ void MPPILocomotionPD::update(const RobotState& state)
 
             if (cost_.ang_vel > 0.0) {
                 const double wx = dl->qvel[3], wy = dl->qvel[4], wz = dl->qvel[5];
-                c_vel += cost_.ang_vel * (wx*wx + wy*wy + wz*wz);
+                c_ang_vel += cost_.ang_vel * (wx*wx + wy*wy + wz*wz);
             }
 
             if (phases_.active_gait()) {
@@ -427,8 +438,9 @@ void MPPILocomotionPD::update(const RobotState& state)
             }
         }
 
-        std::printf("[cost] pos=%6.1f  orient=%6.1f  vel=%6.1f  gait=%6.1f  jvel=%6.1f  effort=%6.1f  | sample_min=%6.1f  dt=%.1fms\n",
-                    c_pos, c_orient, c_vel, c_gait, c_jvel, c_effort, cmin, last_compute_ms_);
+        std::printf("[cost]  pos=%6.1f  orientation=%6.1f  vel=%6.1f  ang_vel=%6.1f  joint=%6.1f  joint_vel=%6.1f  torque=%6.1f"
+                    "  | sample_min=%6.1f  dt=%.1fms\n",
+                    c_pos, c_orient, c_vel, c_ang_vel, c_gait, c_jvel, c_effort, cmin, last_compute_ms_);
     }
 
     // Output: step 0 of the weighted-mean trajectory, held by actuate() until the next update().

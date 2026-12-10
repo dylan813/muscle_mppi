@@ -14,10 +14,14 @@
 # so overlapping them would make the solve-time numbers meaningless.
 #
 # Usage (from anywhere):
-#   ./run_trials.sh                          # 100 muscle + 100 pd, task "guinea_fowl", under workshop/
-#   ./run_trials.sh -n 20                    # 20 of each
-#   ./run_trials.sh -t walk -N flat          # different task, saved under flat/
-#   ./run_trials.sh --muscle-only            # skip the pd batch
+#   ./run_trials.sh --muscle-cost activation           # 100 muscle + 100 pd, task "guinea_fowl", under workshop/
+#   ./run_trials.sh --muscle-cost joint -n 20          # 20 of each, muscle MPPI on the joint cost
+#   ./run_trials.sh --muscle-cost activation -t walk -N flat   # different task, saved under flat/
+#   ./run_trials.sh --muscle-cost activation --muscle-only     # skip the pd batch
+#   ./run_trials.sh --pd-only                # pd batch alone: no --muscle-cost
+#
+# --muscle-cost activation|joint is the muscle sim's --cost (required with the
+# muscle batch): which of the task's cost_activation / cost_joint blocks it plans with.
 #   ./run_trials.sh --tee                    # also mirror each run's output to the terminal
 #   ./run_trials.sh --gif                    # also render each run's rollout GIF into its trial
 #
@@ -45,6 +49,7 @@ N_RUNS=100
 TASK="guinea_fowl"
 BATCH_NAME="workshop"
 RUN_MUSCLE=1
+MUSCLE_COST=""
 RUN_PD=1
 TEE=0
 GIF_FLAG=(--no-gif)
@@ -62,6 +67,7 @@ while [[ $# -gt 0 ]]; do
         -t|--task)        TASK="$2"; shift 2 ;;
         -N|--name)        BATCH_NAME="$2"; shift 2 ;;
         --muscle-yaml)    MUSCLE_YAML="$2"; shift 2 ;;
+        --muscle-cost)    MUSCLE_COST="$2"; shift 2 ;;
         --pd-yaml)        PD_YAML="$2"; shift 2 ;;
         --muscle-only)    RUN_PD=0; shift ;;
         --pd-only)        RUN_MUSCLE=0; shift ;;
@@ -73,6 +79,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$N_RUNS" =~ ^[0-9]+$ && "$N_RUNS" -gt 0 ]] || { echo "-n needs a positive integer" >&2; exit 1; }
+(( RUN_MUSCLE )) && [[ "$MUSCLE_COST" != activation && "$MUSCLE_COST" != joint ]] && {
+    echo "--muscle-cost activation|joint is required with the muscle batch" >&2; exit 1; }
 [[ "$BATCH_NAME" == *".."* ]] && { echo "--name must not contain '..'" >&2; exit 1; }
 
 for bin in sync_sim_controller pd_sync_sim_controller; do
@@ -112,7 +120,7 @@ GIT_DIRTY=""
     echo "host           : $(hostname)"
     echo "task           : $TASK"
     echo "runs each      : $N_RUNS"
-    echo "muscle batch   : $RUN_MUSCLE   (yaml $MUSCLE_YAML)"
+    echo "muscle batch   : $RUN_MUSCLE   (yaml $MUSCLE_YAML, cost ${MUSCLE_COST:-none})"
     echo "pd batch       : $RUN_PD   (yaml $PD_YAML)"
     echo "git            : $GIT_REV$GIT_DIRTY"
     echo "muscle binary  : $(date -Is -r "$BUILD_DIR/sync_sim_controller")  sha256 $(sha256sum "$BUILD_DIR/sync_sim_controller" | cut -c1-16)"
@@ -132,18 +140,21 @@ trap 'ABORT=1; echo; echo "Interrupted — stopping after the current run."' INT
 
 # ── run one sim once, capture its console output into its trial directory ────
 # $1 label (muscle|pd)  $2 binary  $3 yaml  $4 --save name  $5 run index  $6 csv basename
+# $7... the sim's own flags
 run_one() {
     local label="$1" bin="$2" yaml="$3" save="$4" idx="$5" csv_base="$6"
+    shift 6
+    local sim_args=("$@")
     local tmp; tmp="$(mktemp)"
-    local cmd="./$bin $TASK $yaml --save $save${GIF_FLAG[*]:+ ${GIF_FLAG[*]}}"
+    local cmd="./$bin $TASK $yaml${sim_args[*]:+ ${sim_args[*]}} --save $save${GIF_FLAG[*]:+ ${GIF_FLAG[*]}}"
 
     local t0 t1 wall_ms rc
     t0="$(date +%s%N)"
     if (( TEE )); then
-        ( cd "$BUILD_DIR" && "${STDBUF[@]}" "./$bin" "$TASK" "$yaml" --save "$save" "${GIF_FLAG[@]}" ) 2>&1 | tee "$tmp"
+        ( cd "$BUILD_DIR" && "${STDBUF[@]}" "./$bin" "$TASK" "$yaml" "${sim_args[@]}" --save "$save" "${GIF_FLAG[@]}" ) 2>&1 | tee "$tmp"
         rc="${PIPESTATUS[0]}"
     else
-        ( cd "$BUILD_DIR" && "${STDBUF[@]}" "./$bin" "$TASK" "$yaml" --save "$save" "${GIF_FLAG[@]}" ) >"$tmp" 2>&1
+        ( cd "$BUILD_DIR" && "${STDBUF[@]}" "./$bin" "$TASK" "$yaml" "${sim_args[@]}" --save "$save" "${GIF_FLAG[@]}" ) >"$tmp" 2>&1
         rc=$?
     fi
     t1="$(date +%s%N)"
@@ -218,20 +229,22 @@ run_one() {
         "$label" "$idx" "$N_RUNS" "$trial_id" "$wall_s" "${avg_ms:-?}" "${t_end:-?}" "$note")"
 }
 
+# $1 label  $2 binary  $3 yaml  $4 csv basename  $5... the sim's own flags
 run_batch() {
     local label="$1" bin="$2" yaml="$3" csv_base="$4"
+    shift 4
     local save="$BATCH_NAME/$label"
     say ""
-    say "── $label: $N_RUNS × ./$bin $TASK --save $save ──"
+    say "── $label: $N_RUNS × ./$bin $TASK${*:+ $*} --save $save ──"
     local i
     for (( i = 1; i <= N_RUNS; i++ )); do
         (( ABORT )) && { say "Aborted before ${label} run $i."; return; }
-        run_one "$label" "$bin" "$yaml" "$save" "$i" "$csv_base"
+        run_one "$label" "$bin" "$yaml" "$save" "$i" "$csv_base" "$@"
     done
 }
 
 BATCH_START="$(date +%s)"
-if (( RUN_MUSCLE && !ABORT )); then run_batch muscle sync_sim_controller    "$MUSCLE_YAML" sync_sim;    fi
+if (( RUN_MUSCLE && !ABORT )); then run_batch muscle sync_sim_controller    "$MUSCLE_YAML" sync_sim --cost "$MUSCLE_COST"; fi
 if (( RUN_PD     && !ABORT )); then run_batch pd     pd_sync_sim_controller "$PD_YAML"     pd_sync_sim; fi
 BATCH_END="$(date +%s)"
 

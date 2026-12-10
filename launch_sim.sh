@@ -45,9 +45,9 @@
 # Examples:
 #   ./launch_sim.sh plan
 #   ./launch_sim.sh sim walk                              # terminal 1
-#   ./launch_sim.sh --threads 11 controller lo walk       # terminal 2
-#   ./launch_sim.sh sweep 7 9 11 13
-#   ./launch_sim.sh --sim-cores 0 controller eth0 walk    # on the robot: no simulator
+#   ./launch_sim.sh --threads 11 controller lo walk --cost activation       # terminal 2
+#   ./launch_sim.sh sweep 7 9 11 13 -- --cost activation
+#   ./launch_sim.sh --sim-cores 0 controller eth0 walk --cost activation    # on the robot: no simulator
 
 set -uo pipefail
 
@@ -149,7 +149,7 @@ controller_task() {
     for arg in "$@"; do
         if (( skip )); then skip=0; continue; fi
         case "$arg" in
-            --name) skip=1 ;;
+            --name|--cost) skip=1 ;;
             --*)    ;;
             *)      pos+=("$arg") ;;
         esac

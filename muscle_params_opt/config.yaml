@@ -47,7 +47,7 @@ search:
   # never feasible (4000 uniform samples of the earlier 0.50-0.95 / 1.05-1.50
   # calf bounds: 1% feasible with lce_min < 0.59, 0% with lce_max > 1.32).
   # Stiffness 0.50-0.775: where both activations of a joint stay at least
-  # 2 * noise_sigma_act from 0 and 1 for >= 85% of walk_fast, for 96% (at 0.50)
+  # 2 * noise_sigma from 0 and 1 for >= 85% of walk_fast, for 96% (at 0.50)
   # to 100% (0.60-0.775) of 400 feasible parameter sets sampled within these
   # bounds; at 0.80 for 0.2%, as one activation nears 1 - 2 * 0.1.
   lo:

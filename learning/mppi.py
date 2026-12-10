@@ -197,6 +197,9 @@ def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tens
 
 SYNC_SIM_CONTROLLER = REPO_ROOT / "controllers/build/sync_sim_controller"
 
+# The cost MPPI plans with in every episode (sync_sim_controller --cost).
+COST_TYPE = "activation"
+
 # How an episode ended: sync_sim_controller stops when the robot falls, when the task's
 # final phase is reached and held, or at the task's sim_duration.
 FELL, GOAL, TIME = "fell", "goal", "time"
@@ -239,7 +242,8 @@ def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}
 
     def run(index: int, prefix: Path) -> str:
-        cmd = [str(SYNC_SIM_CONTROLLER), task, str(tasks_yaml), f"{prefix}.csv", "--dataset", str(prefix)]
+        cmd = [str(SYNC_SIM_CONTROLLER), task, str(tasks_yaml), f"{prefix}.csv", "--cost", COST_TYPE,
+               "--dataset", str(prefix)]
         if index >= gifs:
             cmd.append("--no-gif")
         log = Path(f"{prefix}.log")

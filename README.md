@@ -70,7 +70,7 @@ cd muscle_mppi
 Terminal 2: the controller. Press Enter to stand the robot up; MPPI takes over after the 4 s stand-up.
 ```bash
 cd muscle_mppi
-./launch_sim.sh controller lo walk --name test1
+./launch_sim.sh controller lo walk --cost activation --name test1
 ```
 
 The simulator needs a display; over SSH, point `DISPLAY` (and `XAUTHORITY`) at the machine's desktop session. `launch_sim.sh` also gives the controller `OMP_WAIT_POLICY=passive` (idle MPPI threads sleep instead of spinning) unless it is set. `./launch_sim.sh plan` prints the detected cores and the split, and `./launch_sim.sh --help` lists everything.
@@ -82,7 +82,7 @@ The simulator needs a display; over SSH, point `DISPLAY` (and `XAUTHORITY`) at t
 | `--sim-cpus LIST`, `--ctrl-cpus LIST` | explicit CPU lists instead |
 | `--no-pin` | no pinning |
 
-`./launch_sim.sh sweep 7 9 11 13` runs the controller once per MPPI thread count on the same CPUs, restarting the simulator each time.
+`./launch_sim.sh sweep 7 9 11 13 -- --cost activation` runs the controller once per MPPI thread count on the same CPUs, restarting the simulator each time.
 
 A run stops on a fall, when the task is complete (`end_on: success`), after `sim_duration`, or on Ctrl-C. It leaves the robot a command it keeps after the controller exits: the stand-up controller holding the standing pose (task complete, duration), or zero torque with damping (fall, Ctrl-C). The controller refuses tasks it can't run the way the synchronized sim does: `motor.substeps` other than 1, a `push:` block, `kd_sim` different from the model's joint damping, or a `dt` that isn't whole milliseconds.
 
@@ -90,6 +90,7 @@ Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and 
 
 | Flag | Effect |
 |---|---|
+| `--cost activation\|joint` | required: the cost MPPI plans with, as in the synchronized sims |
 | `--name <run>` | name the output files |
 | `--no-gif` | skip the GIF |
 | `--tick-log` | also write `<name>_ticks.csv`: every state message from the simulator (1 kHz), with joint velocities, torques and the command in effect |
@@ -100,8 +101,8 @@ Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and 
 `sync_sim_controller` (muscle) and `pd_sync_sim_controller` (PD) step MPPI and a local MuJoCo sim in lockstep, no DDS needed:
 ```bash
 cd muscle_mppi/controllers/build
-./sync_sim_controller                   # task "walk"
-./sync_sim_controller walk_rough        # any task in controllers/muscle/utils/tasks.yaml
+./sync_sim_controller --cost activation              # task "walk"
+./sync_sim_controller walk_rough --cost joint        # any task in controllers/muscle/utils/tasks.yaml
 ./pd_sync_sim_controller walk           # tasks in controllers/pd/utils/tasks_pd.yaml
 ```
 
@@ -109,12 +110,13 @@ Output goes to `analysis/data/sync_sim/` (or `pd_sync_sim/`): `<name>.csv`, `<na
 
 | Flag | Effect |
 |---|---|
+| `--cost activation\|joint` | `sync_sim_controller` only, required: the cost MPPI plans with, weighted by the task's `cost_activation` or `cost_joint` block — activation error against the activation gait, or PD's joint angle, joint velocity and torque (Hill) terms against the joint table |
 | `--name <run>` | name the output files, e.g. `--name rough/test1` → `analysis/data/sync_sim/rough/test1.*` |
 | `--no-gif` | skip the GIF (and delete any old GIF of that name) |
 | `--save <name>` | also copy the run into `analysis/log/trials/<name>/trial_NNN/` |
 | `--dataset <prefix>` | `sync_sim_controller` only: also write the learned policy's training data, one row per CSV row, to `<prefix>_obs.npy` and `<prefix>_plan.npy` |
 
-Flags go in any order. A third positional argument sets a full output path instead of `--name`: `./sync_sim_controller walk <yaml> /tmp/x.csv`.
+Flags go in any order. A third positional argument sets a full output path instead of `--name`: `./sync_sim_controller walk <yaml> /tmp/x.csv --cost activation`.
 
 GIFs are rendered by `analysis/render_gif.py`, which needs `mujoco`, `numpy`, `pyyaml` and `Pillow` (headless EGL by default). To use a specific interpreter, or re-render a run by hand (from the repo root):
 ```bash
@@ -126,9 +128,9 @@ MUJOCO_GL=egl python3 analysis/render_gif.py <qpos.csv> <out.gif> <task>
 
 `run_trials.sh` runs each sim N times sequentially with `--save`, and also keeps each run's console output:
 ```bash
-./run_trials.sh                    # 100 muscle + 100 PD runs of guinea_fowl, under trials/workshop/
-./run_trials.sh -n 20 -t walk -N flat
-./run_trials.sh --muscle-only      # or --pd-only; --tee mirrors output; --gif renders GIFs
+./run_trials.sh --muscle-cost activation                    # 100 muscle + 100 PD runs of guinea_fowl, under trials/workshop/
+./run_trials.sh --muscle-cost joint -n 20 -t walk -N flat
+./run_trials.sh --muscle-cost activation --muscle-only      # or --pd-only (no --muscle-cost); --tee mirrors output; --gif renders GIFs
 ```
 
 ```

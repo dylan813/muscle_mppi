@@ -156,8 +156,12 @@ void load_task_base(const YAML::Node& t, TaskConfigBase& cfg)
     cfg.spawn_height_offset =
         t["spawn_height_offset"] ? t["spawn_height_offset"].as<double>()    : 0.0;
 
+    // noise_sigma_act is renamed noise_sigma. Loading skips unknown keys, so
+    // the old one would otherwise leave the noise at 0.
     if (t["noise_sigma_act"])
-        load_doubles(t["noise_sigma_act"], cfg.noise_sigma_act, NUM_JOINTS, "noise_sigma_act");
+        throw std::runtime_error("Field 'noise_sigma_act' is renamed noise_sigma");
+    if (t["noise_sigma"])
+        load_doubles(t["noise_sigma"], cfg.noise_sigma, NUM_JOINTS, "noise_sigma");
 
     load_motor(t["motor"], cfg.dt, cfg.motor);
     cfg.push = load_push(t["push"], cfg.dt);
@@ -177,10 +181,11 @@ void load_task_base(const YAML::Node& t, TaskConfigBase& cfg)
                 throw std::runtime_error("phases[]: needs desired_gait or gait_path");
             phase.goal_thresh  = p["goal_thresh"]  ? p["goal_thresh"].as<double>()  : 0.2;
             phase.waiting_time = p["waiting_time"] ? p["waiting_time"].as<int>()    : 0;
-            if (p["noise_sigma_act"]) {
-                load_doubles(p["noise_sigma_act"], phase.noise_sigma_act, NUM_JOINTS,
-                             "phases[].noise_sigma_act");
-                phase.has_noise_sigma_act = true;
+            if (p["noise_sigma_act"])
+                throw std::runtime_error("Field 'phases[].noise_sigma_act' is renamed noise_sigma");
+            if (p["noise_sigma"]) {
+                load_doubles(p["noise_sigma"], phase.noise_sigma, NUM_JOINTS, "phases[].noise_sigma");
+                phase.has_noise_sigma = true;
             }
             cfg.phases.push_back(std::move(phase));
         }

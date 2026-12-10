@@ -22,6 +22,11 @@ TaskConfig load_task(const std::string& task_name, const std::string& yaml_path)
                                  "is muscle.stiffness and the height target is each phase's "
                                  "goal_pos z. Update " + yaml_path);
 
+    if (t["cost"])
+        throw std::runtime_error("Task '" + task_name + "': 'cost' is split into 'cost_activation' "
+                                 "(gait_ref_weights renamed activation) and 'cost_joint', "
+                                 "picked with --cost. Update " + yaml_path);
+
     const YAML::Node& m = t["muscle"];
     cfg.muscle.act_bandwidth = m["act_bandwidth"].as<double>();
     load_doubles(m["peak_force"], cfg.muscle.peak_force, NUM_JOINTS, "peak_force");

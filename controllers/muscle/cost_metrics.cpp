@@ -3,10 +3,10 @@
 // plan as cubic sampling turns its knots into a sample, and rolled out from
 // what one update() of a `sync_sim_controller --contexts` run planned from.
 //
-//   ./cost_metrics <task> <yaml> <contexts prefix> <threads>
+//   ./cost_metrics <task> <yaml> <contexts prefix> <threads> --cost <activation|joint>
 //
-// <task> and <yaml> must be what the sync_sim_controller run used: the cost weights,
-// muscle parameters and gait the contexts were saved under
+// <task>, <yaml> and --cost must be what the sync_sim_controller run used: the cost
+// type and weights, muscle parameters and gait the contexts were saved under
 // (control/context_files.h); <threads> the OpenMP threads the rollouts run on.
 // The controller is built, and the run's contexts loaded, once.
 //
@@ -23,7 +23,10 @@
 //           plan_from_knots(), at the selected row. Needs a Select first.
 //   ScoreTerms  as Score. Reply: int32 T, then per plan T + 2 float64: the cost
 //           (as Score), valid (1; 0 when the rollout went non-finite and the cost
-//           is MPPI's 1e6), and the T cost terms pos, orient, vel, ang_vel, gait.
+//           is MPPI's 1e6), and the T cost terms of the --cost type, in
+//           cost_term_names() order (control/mppi_locomotion.h):
+//             activation   pos, orientation, vel, ang_vel, activation
+//             joint        pos, orientation, vel, ang_vel, joint, joint_vel, torque
 
 #include <cstdint>
 #include <cstdio>
@@ -39,11 +42,12 @@
 
 enum class Request : int32_t { End = 0, Select = 1, Score = 2, ScoreTerms = 3 };
 
-// One plan's ScoreTerms reply: cost, valid, then the terms.
-static std::vector<double> terms_reply(const RolloutCost& r)
+// One plan's ScoreTerms reply: cost, valid, then cost type `type`'s terms.
+static std::vector<double> terms_reply(CostType type, const RolloutCost& r)
 {
-    const CostTerms& t = r.terms;
-    return {r.total, r.valid ? 1.0 : 0.0, t.pos, t.orient, t.vel, t.ang_vel, t.gait};
+    std::vector<double> reply = {r.total, r.valid ? 1.0 : 0.0};
+    for (double v : cost_term_values(type, r.terms)) reply.push_back(v);
+    return reply;
 }
 
 // Read exactly n values of T from stdin; false at the end of stdin.
@@ -68,8 +72,11 @@ static void write_values(std::FILE* out, const T* values, size_t n)
 
 int main(int argc, char** argv)
 {
-    if (argc != 5) {
-        std::fprintf(stderr, "usage: %s <task> <yaml> <contexts prefix> <threads>\n", argv[0]);
+    const std::optional<CostType> cost =
+        argc == 7 && std::string(argv[5]) == "--cost" ? parse_cost_type(argv[6]) : std::nullopt;
+    if (!cost) {
+        std::fprintf(stderr, "usage: %s <task> <yaml> <contexts prefix> <threads> --cost <activation|joint>\n",
+                     argv[0]);
         return 2;
     }
     const std::string task_name = argv[1], yaml = argv[2], prefix = argv[3];
@@ -80,12 +87,12 @@ int main(int argc, char** argv)
     dup2(STDERR_FILENO, STDOUT_FILENO);
 
     try {
-        MPPILocomotion mppi(task_name, yaml);
+        MPPILocomotion mppi(task_name, yaml, *cost);
         omp_set_num_threads(threads);
         const TaskConfig& task = mppi.task_ref();
         const int32_t n_values = task.n_knots * NUM_MUSCLES;
         const int     stride   = task.horizon * NUM_MUSCLES;
-        const ContextReader contexts(prefix, task.horizon);
+        const ContextReader contexts(prefix, task.horizon, *cost);
 
         RolloutContext context;
         bool selected = false;
@@ -136,10 +143,10 @@ int main(int argc, char** argv)
                 if (static_cast<Request>(request) == Request::Score) {
                     for (const RolloutCost& r : results) reply.push_back(r.total);
                 } else {
-                    const int32_t n_terms = static_cast<int32_t>(terms_reply(RolloutCost{}).size()) - 2;
+                    const int32_t n_terms = static_cast<int32_t>(cost_term_names(*cost).size());
                     write_values(out, &n_terms, 1);
                     for (const RolloutCost& r : results) {
-                        const std::vector<double> row = terms_reply(r);
+                        const std::vector<double> row = terms_reply(*cost, r);
                         reply.insert(reply.end(), row.begin(), row.end());
                     }
                 }

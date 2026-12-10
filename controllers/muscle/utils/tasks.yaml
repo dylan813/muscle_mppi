@@ -96,6 +96,19 @@ default_muscle_quad: &default_muscle_quad
   stiffness:   0.5010
 
 # -----------------------------------------------------------------------
+# Cost blocks: every task has two, one per cost type, picked per run with
+# --cost (CostType in controllers/muscle/control/mppi_locomotion.h). Both take
+# the base weights pos_x/y/z, orientation, vel_x/y/z and ang_vel.
+#   cost_activation   activation: activation error against the activation gait
+#   cost_joint        PD's gait terms: joint (angle) and joint_vel (velocity)
+#                     against the joint table, and torque: the Hill torque
+#
+# cost_joint's weights are the PD variant's (controllers/pd/utils/tasks_pd.yaml),
+# from RTWholeBodyMPPI's mppi_gait_config_walk.yml: joint 800 (Q_diag[7:19]),
+# joint_vel 0.1 (Q_diag[25:37]), torque 0.001 (R_diag). The torque weight was
+# tuned for PD's torque, not the Hill torque.
+
+# -----------------------------------------------------------------------
 # Locomotion task
 #
 # `phases:` is an ordered waypoint sequence (mirrors RTWholeBodyMPPI's per-phase
@@ -107,7 +120,8 @@ default_muscle_quad: &default_muscle_quad
 # written by gait_gen/generate.py, tracked through its activation version — or
 # set gait_path directly to an explicit activation-gait TSV, which overrides
 # desired_gait (used by the CMA-ES sweep in muscle_params_opt/ to point at a
-# per-candidate regenerated gait file).
+# per-candidate regenerated gait file). The joint cost tracks the table itself
+# and refuses gait_path.
 #
 # goal_pos z = 0.320: the base frame (trunk origin) height (what pos_z
 # measures, as mocap does on the robot) the gait_gen tables stand Go2 at
@@ -139,7 +153,7 @@ walk:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         300.0      # L1 x-position error to goal_pos[0]
     pos_y:         300.0      # L1 y-position error to goal_pos[1]
     pos_z:         500.0      # L1 height error to goal_pos[2]
@@ -148,7 +162,20 @@ walk:
     vel_y:         0.0001     # lateral velocity tracking
     vel_z:         0.0001     # vertical velocity tracking
     ang_vel:       0.0001     # body angular velocity damping (x, y, z)
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]  # per-joint (FR/FL/RR/RL × hip/thigh/calf)
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]  # per-joint (FR/FL/RR/RL × hip/thigh/calf)
+
+  cost_joint:
+    pos_x:         300.0      # L1 x-position error to goal_pos[0]
+    pos_y:         300.0      # L1 y-position error to goal_pos[1]
+    pos_z:         500.0      # L1 height error to goal_pos[2]
+    orientation:   400000.0   # (1 - |qw|)^2 quaternion distance from upright
+    vel_x:         1.0        # forward velocity tracking
+    vel_y:         0.0001     # lateral velocity tracking
+    vel_z:         0.0001     # vertical velocity tracking
+    ang_vel:       0.0001     # body angular velocity damping (x, y, z)
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   # Component ablation study settings: goal x = 2.0 m within 20 s. The ablation
   # switches (MuscleParams in tasks.h) are added per condition by
@@ -164,7 +191,7 @@ walk:
       waiting_time: 0
 
   # Per-joint activation noise (applied independently to both muscles of each pair).
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -192,7 +219,7 @@ walk_rough:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         500.0
@@ -201,7 +228,20 @@ walk_rough:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 45.0
   phases:
@@ -211,7 +251,7 @@ walk_rough:
       goal_thresh:  0.2
       waiting_time: 0
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -234,7 +274,7 @@ walk_octagon:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         500.0
@@ -243,7 +283,20 @@ walk_octagon:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   phases:
     - goal_pos:     [0.0, 0.0, 0.320]
@@ -297,7 +350,7 @@ walk_octagon:
       goal_thresh:  0.2
       waiting_time: 0
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -313,7 +366,7 @@ walk_octagon:
 # robot never returns to the floor. When changing the platform height in the
 # scene, update both. Single phase: walk across the gap to x=1.9 on
 # platform B (the follow-up in_place hold phase is commented out below). Cost
-# weights are the same as the plain walk tasks; the extra cost.joint_vel is
+# weights are the same as the plain walk tasks; the extra cost_activation.joint_vel is
 # not read by MPPILocomotion.
 #
 # Muscle parameters come from *default_muscle_quad, i.e. the pre-"align with
@@ -330,7 +383,7 @@ guinea_fowl:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         500.0
@@ -338,8 +391,20 @@ guinea_fowl:
     vel_x:         1.0
     vel_y:         0.0001
     vel_z:         0.0001
-    joint_vel:     0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 30.0
   spawn_height_offset: 0.05
@@ -355,7 +420,7 @@ guinea_fowl:
     #   goal_thresh:  0.2
     #   waiting_time: 50
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -380,7 +445,7 @@ in_place:
   # pos_z 2x RTWholeBodyMPPI's 500: the activation-space gait term barely
   # penalizes posture (a 0.6 rad thigh crouch adds ~27 per step), so height
   # must hold the legs extended. At 500 the robot sank into a crouch over 20 s.
-  cost:
+  cost_activation:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         1000.0
@@ -389,7 +454,20 @@ in_place:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0      # RTWholeBodyMPPI's; in_place's 1000 is for the activation cost
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 20.0
   end_on:       duration
@@ -401,7 +479,7 @@ in_place:
       goal_thresh:  0.2
       waiting_time: 0
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -422,7 +500,7 @@ push_recovery:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         0.0
     pos_y:         0.0
     pos_z:         500.0
@@ -431,7 +509,20 @@ push_recovery:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         0.0
+    pos_y:         0.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 20.0
   end_on:       duration
@@ -448,7 +539,7 @@ push_recovery:
       goal_thresh:  0.2
       waiting_time: 0
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
 
@@ -465,7 +556,7 @@ push_down_recovery:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
     pos_x:         0.0
     pos_y:         0.0
     pos_z:         500.0
@@ -474,7 +565,20 @@ push_down_recovery:
     vel_y:         0.0001
     vel_z:         0.0001
     ang_vel:       0.0001
-    gait_ref_weights: [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+
+  cost_joint:
+    pos_x:         0.0
+    pos_y:         0.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    joint:         [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    joint_vel:     [0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1,  0.1, 0.1, 0.1]
+    torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   sim_duration: 20.0
   end_on:       duration
@@ -495,6 +599,6 @@ push_down_recovery:
       goal_thresh:  0.2
       waiting_time: 0
 
-  noise_sigma_act: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
+  noise_sigma: [0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1,  0.06, 0.1, 0.1]
 
   muscle: *default_muscle_quad
