@@ -120,19 +120,8 @@ static void create_folders(const std::string& prefix)
 }
 
 // Sim model contacts — run_sim() loads the "real world" model the robot is
-// simulated on, separately from the planner's rollout model.
-//
-// Deliberately NOT applying the mjENBL_OVERRIDE contact override here.
-// RTWholeBodyMPPI's own interface/simulator.py (the "real world" stepper,
-// this model's counterpart) sets o_solref but leaves
-// `self.model.opt.enableflags = 1` commented out (simulator.py:51) — so
-// the override is inert there and the real simulated robot uses each
-// geom's own contact tuning, unmodified. Only RTWholeBodyMPPI's MPPI
-// planner (base_controller.py, ported in BaseMPPIPD's constructor) has
-// the override actually active, since it's only used for cost-evaluation
-// rollouts. Applying it here too (an earlier version of this file did)
-// would make the actually-simulated robot's contacts diverge from
-// RTWholeBodyMPPI's, not match it.
+// simulated on, separately from the planner's rollout model. Both use
+// go2.xml's contacts unmodified, as the muscle variant does.
 
 // Note: go2.xml's foot geoms keep their own contact tuning here, on
 // purpose. RTWholeBodyMPPI's go1_mppi.xml uses a much softer foot

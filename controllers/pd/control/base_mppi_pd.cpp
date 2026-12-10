@@ -126,29 +126,6 @@ BaseMPPIPD::BaseMPPIPD(const TaskConfig& task)
 
     model_->opt.timestep = task_.motor.physics_dt;
 
-    // Mirrors RTWholeBodyMPPI's base_controller.py:33-34 (enableflags=1 is
-    // mjENBL_OVERRIDE; o_solref=[0.02,1.0] from every mppi_gait_config_*.yml).
-    // Forces every contact in this model_ — used only for MPPI cost-evaluation
-    // rollouts — to use the global o_solref/o_solimp/o_friction/o_margin
-    // instead of each geom's own tuning. o_solref already equals MuJoCo's
-    // compiled default, so that assignment is itself a no-op; the real effect
-    // is that o_solimp/o_friction (left unset, as RTWholeBodyMPPI leaves them)
-    // fall back to global defaults, discarding go2.xml's per-geom foot tuning
-    // for planning purposes. Deliberately NOT applied to pd_sync_sim_controller.cpp's
-    // separate "real world" model — RTWholeBodyMPPI's own real-world stepper
-    // (interface/simulator.py:51) leaves this commented out, so only the
-    // planner sees it. NOTE: the muscle variant (muscle/control/base_mppi.cpp) does
-    // not do this; the two must agree before a controlled comparison.
-    model_->opt.enableflags |= mjENBL_OVERRIDE;
-    model_->opt.o_solref[0] = 0.02;
-    model_->opt.o_solref[1] = 1.0;
-
-    // Pyramidal friction cones for the planner only, matching RTWholeBodyMPPI:
-    // its planner loads go1_scene_mppi_pyr.xml (cone="pyramidal") while its
-    // simulator loads go1_scene_mppi.xml (cone="elliptic"). pd_sync_sim_controller's "real
-    // world" model keeps go2.xml's elliptic cone, as their simulator does.
-    model_->opt.cone = mjCONE_PYRAMIDAL;
-
     data_.resize(task_.n_samples + 1);
     for (int i = 0; i <= task_.n_samples; ++i)
         data_[i] = mj_makeData(model_);
