@@ -53,10 +53,12 @@ default_muscle_quad: &default_muscle_quad
   act_bandwidth: 20.0
 
   # Peak isometric force per joint (N). Maximum force when FL=1, FV=1, act=1.
-  # Determined by: peak_force = tau_max / r
+  # Fixed physiological constant, set once as: peak_force = tau_max / r
   #   r = (lce_max - lce_min) / (phi_max - phi_min)  [moment arm, dimensionless]
   #   tau_max from go2.xml ctrlrange: hip=23.7 Nm, thigh=23.7 Nm, calf=45.43 Nm
-  #   r values: hip=0.1584, thigh=0.0617, calf=0.1781
+  #   r values of the lce/phi ranges at the time: hip=0.1584, thigh=0.0617, calf=0.1781
+  # r follows the current lce/phi ranges, so peak joint torque r * peak_force
+  # changes with them (intended).
   peak_force:  [149.7, 384.1, 255.1,  149.7, 384.1, 255.1,  149.7, 384.1, 255.1,  149.7, 384.1, 255.1]
 
   # Joint angle range (rad) mapped linearly to [lce_min, lce_max] for the agonist muscle.
@@ -74,9 +76,10 @@ default_muscle_quad: &default_muscle_quad
   pFLmax:      [1.0148, 1.3216, 0.4898,  1.0148, 1.3216, 0.4898,  1.0148, 1.3216, 0.4898,  1.0148, 1.3216, 0.4898]
 
   # Maximum fiber contraction velocity (fiber lengths / s). FV curve → 0 at lce_dot = -vmax.
-  # Determined by: vmax = r * dq_max
+  # Fixed physiological constant, set once as: vmax = r * dq_max
   #   dq_max from Go2 URDF file found in Unitree documentation: hip=30.1 rad/s, thigh=30.1 rad/s, calf=15.70 rad/s
-  #   r values: hip=0.1584, thigh=0.0617, calf=0.1781
+  #   r values at the time: as for peak_force
+  # Max joint speed vmax / r changes with the current r (intended).
   vmax:        [4.77, 1.86, 2.80,  4.77, 1.86, 2.80,  4.77, 1.86, 2.80,  4.77, 1.86, 2.80]
 
   # Eccentric force amplification plateau. FV saturates at FVmax when the muscle is lengthening.
