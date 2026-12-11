@@ -366,8 +366,7 @@ walk_octagon:
 # robot never returns to the floor. When changing the platform height in the
 # scene, update both. Single phase: walk across the gap to x=1.9 on
 # platform B (the follow-up in_place hold phase is commented out below). Cost
-# weights are the same as the plain walk tasks; the extra cost_activation.joint_vel is
-# not read by MPPILocomotion.
+# weights are the same as the plain walk tasks.
 #
 # Muscle parameters come from *default_muscle_quad, i.e. the pre-"align with
 # pd control" values this file was reverted to -- this task was originally
@@ -391,6 +390,7 @@ guinea_fowl:
     vel_x:         1.0
     vel_y:         0.0001
     vel_z:         0.0001
+    ang_vel:       0.0001
     activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
 
   cost_joint:
