@@ -19,7 +19,8 @@
 
 // Bump when the generation algorithm changes, so existing files regenerate.
 // 2: the torque carries the planned stance forces (was the suspended bias alone).
-static constexpr int kGeneratorVersion = 2;
+// 3: hill_invert_torque solves for a2 when muscle 1 has no force capacity (was (0, 0)).
+static constexpr int kGeneratorVersion = 3;
 
 // gait_gen's model (gait_gen/config.yaml model_path), body held still and level,
 // as the Python generator uses.

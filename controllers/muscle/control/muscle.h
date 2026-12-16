@@ -72,8 +72,8 @@ static inline double passive_force_length(double length, double max, double b) {
 // the planned stance forces (loaded_joint_torques(), stance_load.h) in the
 // gait-tracking cost, as during gait generation; the standing holding torque
 // (qfrc_bias − qfrc_constraint) for the warm start.
-// stiffness in [0,1] (MuscleParams::stiffness): 0.5 = minimum co-contraction
-// midpoint, 1.0 = maximum co-contraction.
+// stiffness in [0,1] (MuscleParams::stiffness): 0.0 = minimum co-contraction,
+// 0.5 = midpoint, 1.0 = maximum co-contraction.
 static inline void hill_invert_torque(
     double q, double dq, double tau_req, int j,
     const MuscleParams& p, double stiffness,
@@ -106,21 +106,26 @@ static inline void hill_invert_torque(
     const double eff1 = FL1 * FV1;
     const double eff2 = FL2 * FV2;
 
-    if (eff1 < 1e-8) { a1_out = 0.0; a2_out = 0.0; return; }
-
+    // Torque-balance line denom1·a1 − denom2·a2 = C. Its part inside [0, 1]²
+    // runs from (a1_lo, a2_lo) to (a1_hi, a2_hi). A muscle with no force
+    // capacity (eff ≈ 0) spans all of [0, 1], since its activation adds no torque.
     const double C      = tau_req / (-r1 * p.peak_force[j]) - (P1 - P2);
+    const double denom1 = std::max(eff1, 1e-8);
     const double denom2 = std::max(eff2, 1e-8);
+    const double a1_lo  = std::max(0.0,  C / denom1);
+    const double a1_hi  = std::min(1.0, (C + denom2) / denom1);
     const double a2_lo  = std::max(0.0, -C / denom2);
-    const double a2_hi  = std::min(1.0, (eff1 - C) / denom2);
+    const double a2_hi  = std::min(1.0, (denom1 - C) / denom2);
 
-    double a2;
-    if (a2_lo > a2_hi)
-        a2 = std::clamp(0.5 * (a2_lo + a2_hi), 0.0, 1.0);
-    else
-        a2 = a2_lo + stiffness * (a2_hi - a2_lo);
+    // tau_req out of reach: saturate toward it.
+    if (a2_lo > a2_hi) {
+        a2_out = std::clamp(0.5 * (a2_lo + a2_hi), 0.0, 1.0);
+        a1_out = std::clamp((C + denom2 * a2_out) / denom1, 0.0, 1.0);
+        return;
+    }
 
-    a1_out = std::clamp((C + eff2 * a2) / eff1, 0.0, 1.0);
-    a2_out = a2;
+    a1_out = a1_lo + stiffness * (a1_hi - a1_lo);
+    a2_out = a2_lo + stiffness * (a2_hi - a2_lo);
 }
 
 // Hill factors per muscle, interleaved like activations

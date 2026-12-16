@@ -100,20 +100,21 @@ def _constraint_midpoint(q, dq, tau_req, j, p, stiffness):
     eff2 = FL2 * FV2
 
     C      = tau_req / (-r * peak_j) - (P1 - P2)
+    denom1 = eff1 if eff1 > 1e-8 else 1e-8
     denom2 = eff2 if eff2 > 1e-8 else 1e-8
+    a1_lo  = max(0.0,  C / denom1)
+    a1_hi  = min(1.0, (C + denom2) / denom1)
     a2_lo  = max(0.0, -C / denom2)
-    a2_hi  = min(1.0, (eff1 - C) / denom2)
-    infeasible = a2_lo > a2_hi   # counted even when eff1 ~ 0 below
-
-    if eff1 < 1e-8:
-        return 0.0, 0.0, infeasible
+    a2_hi  = min(1.0, (denom1 - C) / denom2)
+    infeasible = a2_lo > a2_hi
 
     if infeasible:
         a2_out = np.clip(0.5 * (a2_lo + a2_hi), 0.0, 1.0)
-    else:
-        a2_out = a2_lo + stiffness * (a2_hi - a2_lo)
+        a1_out = np.clip((C + denom2 * a2_out) / denom1, 0.0, 1.0)
+        return float(a1_out), float(a2_out), infeasible
 
-    a1_out = np.clip((C + eff2 * a2_out) / eff1, 0.0, 1.0)
+    a1_out = a1_lo + stiffness * (a1_hi - a1_lo)
+    a2_out = a2_lo + stiffness * (a2_hi - a2_lo)
     return float(a1_out), float(a2_out), infeasible
 
 
