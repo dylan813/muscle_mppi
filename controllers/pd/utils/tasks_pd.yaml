@@ -108,7 +108,7 @@ walk:
   # (weight 500) directly against joint (800, pulling the legs into
   # the gait's posture) — two strong terms with incompatible targets that the
   # solver cannot satisfy at once. Elevated-terrain tasks below add their
-  # platform height to 0.32. cmd_vel = 0.3 m/s: the speed the walk table is
+  # platform height to 0.32. cmd_vel = 0.2 m/s: the speed the walk table is
   # built for (gaits.walk.velocity).
   # goal x = 2.0 m within 20 s, matching the muscle `walk` task
   # (controllers/muscle/utils/tasks.yaml) so the two controllers are scored on
@@ -117,7 +117,7 @@ walk:
   sim_duration: 20.0
   phases:
     - goal_pos:     [2.0, 0.0, 0.32]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
@@ -165,7 +165,7 @@ walk_rough:
   sim_duration: 45.0
   phases:
     - goal_pos:     [3.2, 0.0, 0.32]   # 0.32 = gait-implied standing height, see `walk`
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
@@ -206,7 +206,7 @@ guinea_fowl:
   spawn_height_offset: 0.05
   phases:
     - goal_pos:     [1.9, 0.0, 0.37]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0

@@ -129,7 +129,7 @@ default_muscle_quad: &default_muscle_quad
 # goal_pos z = 0.320: the base frame (trunk origin) height (what pos_z
 # measures, as mocap does on the robot) the gait_gen tables stand Go2 at
 # (gait_gen/config.yaml: stance_height). Tasks on raised ground add its height. cmd_vel =
-# 0.3 m/s: the speed the walk table is built for (gaits.walk.velocity).
+# 0.2 m/s: the speed the walk table is built for (gaits.walk.velocity).
 walk:
   model_path:    "controllers/common/go2/scene.xml"
   n_samples:     30
@@ -188,7 +188,7 @@ walk:
   # Single phase.
   phases:
     - goal_pos:     [2.0, 0.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
@@ -249,7 +249,7 @@ walk_rough:
   sim_duration: 45.0
   phases:
     - goal_pos:     [3.2, 0.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
@@ -261,8 +261,8 @@ walk_rough:
 # -----------------------------------------------------------------------
 # walk_octagon: port of RTWholeBodyMPPI's walk_octagon task (tasks.py), with
 # this repo's walk gait and height. 8 walk legs around an octagon,
-# cmd_vel=[0.3,0] on every leg regardless of segment direction (the original
-# commands [0.2,0] on every leg, with its walk_fast gait). Note: muscle_mppi has
+# cmd_vel=[0.2,0] on every leg regardless of segment direction, as the original
+# commands (with its walk_fast gait). Note: muscle_mppi has
 # no heading-control term (unlike RTWholeBodyMPPI's goal-facing orientation
 # recompute), so the 6 diagonal legs below are expected to track poorly or
 # stall — the Hill-muscle gait reference is a fixed forward-walking pattern
@@ -308,42 +308,42 @@ walk_octagon:
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [1.0, 0.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [2.0, 1.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [2.0, 2.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [1.0, 3.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [0.0, 3.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [-1.0, 2.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [-1.0, 1.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
     - goal_pos:     [0.0, 0.0, 0.320]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0
@@ -413,7 +413,7 @@ guinea_fowl:
   spawn_height_offset: 0.05
   phases:
     - goal_pos:     [1.9, 0.0, 0.370]
-      cmd_vel:      [0.3, 0.0]
+      cmd_vel:      [0.2, 0.0]
       desired_gait: "walk"
       goal_thresh:  0.2
       waiting_time: 0

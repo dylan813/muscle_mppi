@@ -114,7 +114,7 @@ SIM_DURATION = 10.0   # s
 
 # Commanded body-frame velocity [vx, vy] (m/s): the speed the walk gait table
 # is built for (gait_gen/config.yaml: gaits.walk.velocity).
-CMD_VEL = [0.3, 0.0]
+CMD_VEL = [0.2, 0.0]
 
 
 # Joint order: FR_hip(0), FR_thigh(1), FR_calf(2), FL_hip(3), ...
