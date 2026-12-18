@@ -75,9 +75,10 @@ public:
     }
 
 protected:
-    // Column index for `t_offset` steps ahead of the current phase.
-    int    column(int t_offset)       const { return (phase_ + t_offset) % n_phases_; }
-    double value(int row, int column) const { return gait_[row][column]; }
+    // Column index for `t_offset` steps ahead of the current phase, or of column `start`.
+    int    column(int t_offset)            const { return column(phase_, t_offset); }
+    int    column(int start, int t_offset) const { return (start + t_offset) % n_phases_; }
+    double value(int row, int column)      const { return gait_[row][column]; }
 
 private:
     std::string name_;
@@ -237,6 +238,9 @@ public:
     // Active phase's gait (nullptr only for a task with no phases). Non-const
     // so the controller can advance() it once per tick.
     Gait* active_gait() const { return active_gait_; }
+
+    // Phase `index`'s gait; throws if the task has no such phase.
+    const Gait& gait(int index) const { return gaits_.at(resolve_gait_key(phases_->at(index))); }
 
     int  phase_index()  const { return phase_index_; }
 

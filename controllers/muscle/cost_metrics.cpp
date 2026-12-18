@@ -5,10 +5,12 @@
 //
 //   ./cost_metrics <task> <yaml> <contexts prefix> <threads> --cost <activation|joint>
 //
-// <task>, <yaml> and --cost must be what the sync_sim_controller run used: the cost
-// type and weights, muscle parameters and gait the contexts were saved under
-// (control/context_files.h); <threads> the OpenMP threads the rollouts run on.
-// The controller is built, and the run's contexts loaded, once.
+// <task> and <yaml> must be what the sync_sim_controller run used: the muscle
+// parameters and gaits the contexts were saved under (control/context_files.h).
+// --cost is the cost scored, the run's or the other one: each row's gait
+// references are rebuilt for it from the row's gait step (fill_gait_refs()).
+// <threads>: the OpenMP threads the rollouts run on. The controller is built,
+// and the run's contexts loaded, once.
 //
 // Speaks binary over stdin/stdout, in this machine's byte order. Everything
 // the controller prints goes to stderr instead. Each request starts with an
@@ -16,8 +18,9 @@
 //   End     (also the end of stdin)
 //   Select  int32 row: score at that CSV row's solve from now on. Reply: int32
 //           K = n_knots × NUM_MUSCLES; K float64, the knot values of the plan
-//           that row's update() chose (knots_from_plan()); float64, MPPI's cost
-//           of that plan itself, which sync_sim_controller logged as the row's plan_* columns
+//           that row's update() chose (knots_from_plan()); float64, the --cost cost
+//           of that plan itself, which sync_sim_controller logged as the row's plan_*
+//           columns when --cost is the run's
 //   Score   int32 n, then n × K float64 knot values, each [k * NUM_MUSCLES + m].
 //           Reply: n float64 costs, MPPILocomotion::score_plans() of each
 //           plan_from_knots(), at the selected row. Needs a Select first.
@@ -92,7 +95,7 @@ int main(int argc, char** argv)
         const TaskConfig& task = mppi.task_ref();
         const int32_t n_values = task.n_knots * NUM_MUSCLES;
         const int     stride   = task.horizon * NUM_MUSCLES;
-        const ContextReader contexts(prefix, task.horizon, *cost);
+        const ContextReader contexts(prefix, task.horizon);
 
         RolloutContext context;
         bool selected = false;
@@ -109,6 +112,7 @@ int main(int argc, char** argv)
                 int32_t row = 0;
                 read_request_values(&row, 1);
                 context  = contexts.read(row, chosen);
+                mppi.fill_gait_refs(context);
                 selected = true;
 
                 mppi.knots_from_plan(chosen.data(), chosen_knots.data());

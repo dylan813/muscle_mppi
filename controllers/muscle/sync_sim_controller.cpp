@@ -271,7 +271,7 @@ int main(int argc, char** argv)
         if (!contexts_prefix.empty()) {
             if (!contexts) {
                 create_folders(contexts_prefix);
-                contexts = std::make_unique<ContextWriter>(contexts_prefix, mppi.task_ref().horizon, mppi.cost_type());
+                contexts = std::make_unique<ContextWriter>(contexts_prefix, mppi.task_ref().horizon);
             }
             contexts->append(mppi.solve_context(), mppi.plan());
         }

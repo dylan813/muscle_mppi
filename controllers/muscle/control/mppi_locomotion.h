@@ -106,7 +106,8 @@ struct RolloutCost {
 // activations it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
 // (solve_context()); score_plans() rolls plans out from any. The gait
-// references are the cost type's: the other type's stay empty.
+// references are the cost type's, built from phase and column by
+// fill_gait_refs(): the other type's stay empty.
 struct RolloutContext {
     RobotState          state;
     double              activation[NUM_MUSCLES] = {};   // filtered activations (real_act_ at the solve)
@@ -118,6 +119,12 @@ struct RolloutContext {
     // CostType::Joint
     std::vector<double> gait_ref_q;                     // horizon × NUM_JOINTS; zeros without an active gait
     std::vector<double> gait_ref_dq;                    // horizon × NUM_JOINTS; zeros without an active gait
+
+    // Where the references start: the active phase's index and its gait
+    // column at horizon step 0, the same column in both cost types' gait
+    // tables. -1 for a task without phases.
+    int                 phase  = -1;
+    int                 column = -1;
 
     // Goal-facing orientation target: identity when close to the goal or
     // dwelling, otherwise R_z(yaw)*R_y(pitch) built from the direction to
@@ -249,6 +256,11 @@ public:
     // samples, on OpenMP's threads. Leaves the controller as it was (cost_metrics).
     void score_plans(const RolloutContext& c, const double* plans, int n, RolloutCost* out);
 
+    // Fill c's gait references for this cost type from c.phase and c.column:
+    // that phase's gait over the horizon from that column; zeros when c.column
+    // is -1. Throws if the task has no such phase or the gait no such column.
+    void fill_gait_refs(RolloutContext& c) const;
+
     // Training data for the learned policy (learning/), from the most recent update():
     //   observation()  y at the state it planned from (control/observation.h)
     //   plan()         the plan it chose, horizon × NUM_MUSCLES as [t * NUM_MUSCLES + m];
@@ -279,10 +291,6 @@ private:
     // Mean |plan - solve_.gait_ref| over the horizon and muscles (ref_dev_*());
     // NaN with CostType::Joint.
     double ref_deviation(const double* plan) const;
-
-    // Fill solve_'s gait references for this cost type from the active gait
-    // over the horizon; zeros without one.
-    void fill_gait_refs();
 
     // Advance d one control step under activation command act_cmd: per physics
     // step, activation dynamics, Hill torques and the muscles' damping from d's
