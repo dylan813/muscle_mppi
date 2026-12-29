@@ -20,8 +20,7 @@
 #include <vector>
 
 #include "mppi_locomotion.h"
-#include "../../common/npy_reader.h"
-#include "../../common/npy_writer.h"
+#include "../../common/npy.h"
 
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
 constexpr int kContextGoalSize  = 4 + 3 + 2;

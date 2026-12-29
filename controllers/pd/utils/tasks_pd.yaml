@@ -31,7 +31,7 @@ default_pd_quad: &default_pd_quad
 # TSV, which overrides desired_gait.
 #
 # Every task has two cost blocks, one per cost type, picked per run with --cost
-# (CostType in controllers/common/cost_type.h). Both take the base weights
+# (CostType in controllers/common/task_config.h). Both take the base weights
 # pos_x/y/z, orientation, vel_x/y/z and ang_vel.
 #   cost_activation   activation: activation error against the activation gait,
 #                     the muscle variant's own cost and weights. It scores the

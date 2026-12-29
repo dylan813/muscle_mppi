@@ -22,7 +22,7 @@
 #   passive_only  passive kept;     FL = FV = 1
 #
 # Each condition runs the `walk` task from controllers/muscle/utils/tasks.yaml
-# with an `ablation:` block added (see MuscleParams in common/muscle_params.h).
+# with an `ablation:` block added (see MuscleParams in common/muscle.h).
 # That YAML is written into the condition's folder and passed to run_trials.sh,
 # so every batch keeps the exact config it ran with. tasks.yaml itself is not
 # modified.

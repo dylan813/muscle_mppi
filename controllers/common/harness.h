@@ -4,7 +4,7 @@
 // procedure (used by the DDS controller and both sims), the MuJoCo sim
 // harness helpers (model setup, spawn placement, state readout), and run_sim(),
 // the standalone sim program both sims share. Its output files (CSV/qpos logs,
-// rollout GIF) are written with log.h, and --save trial copying is trial_log.h.
+// rollout GIF) and --save trial copying are in log.h.
 //
 // Shared on purpose: the stand-up (kStandDownPose/kStandUpPose, run_standup)
 // and the sim loop are identical for the muscle and PD variants so their
@@ -33,7 +33,6 @@
 #include "control_utils.h"
 #include "log.h"
 #include "task_config.h"
-#include "trial_log.h"
 
 // ============================================================================
 // Stand-up procedure

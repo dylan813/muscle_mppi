@@ -1,4 +1,4 @@
-#include "activation_gait.h"
+#include "activation_cost.h"
 
 #include <charconv>
 #include <cinttypes>
@@ -12,10 +12,7 @@
 #include <mujoco/mujoco.h>
 #include <unistd.h>
 
-#include "muscle.h"
-#include "stance_load.h"            // loaded_joint_torques()
-#include "gait.h"                   // gait_table_path(), gait_forces_path()
-#include "harness.h"                // joint_addresses()
+#include "harness.h"   // joint_addresses()
 
 // Bump when the generation algorithm changes, so existing files regenerate.
 // 2: the torque carries the planned stance forces (was the suspended bias alone).

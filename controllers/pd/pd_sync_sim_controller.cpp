@@ -18,7 +18,7 @@
 //
 // --cost (required) picks the cost MPPI plans with, and the task's
 // cost_activation or cost_joint block it is weighted by (CostType in
-// common/cost_type.h).
+// common/task_config.h).
 //
 // --save copies this run's CSVs, once it finishes, into
 // analysis/log/trials/<name>/trial_NNN/ — one directory per run, so
@@ -38,7 +38,7 @@
 // that cost's gait references only.
 //
 // --samples <prefix> also writes, one row per CSV row, the samples that row's
-// update() drew and their costs (common/sample_files.h), to check the scorer
+// update() drew and their costs (common/npy.h), to check the scorer
 // against them. Needs cubic sampling, checked before the run starts. Created
 // and cleared like the --contexts files.
 //
@@ -82,7 +82,7 @@
 #include "control/context_files_pd.h"
 #include "control/mppi_locomotion_pd.h"
 #include "../common/harness.h"
-#include "../common/sample_files.h"
+#include "../common/npy.h"
 
 // Moves argv into rest, except `<flag> <value>` (or `<flag>=<value>`), which
 // goes to value, so run_sim() never sees it. Returns false if the value is

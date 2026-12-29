@@ -1,4 +1,4 @@
-#include "muscle_params.h"
+#include "muscle.h"
 
 #include <stdexcept>
 #include <yaml-cpp/yaml.h>

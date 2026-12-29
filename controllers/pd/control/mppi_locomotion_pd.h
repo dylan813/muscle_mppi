@@ -4,12 +4,10 @@
 #include <variant>
 
 #include "base_mppi_pd.h"
-#include "gait_scheduler_pd.h"
-#include "../../common/cost_type.h"
-#include "../../common/gait_scheduler.h"
+#include "../../common/activation_cost.h"
+#include "../../common/gait.h"
 #include "../../common/motor.h"
-#include "../../common/muscle_params.h"
-#include "../../common/stance_load.h"
+#include "../../common/muscle.h"
 
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
@@ -215,7 +213,7 @@ private:
     // tracks: ActivationPhases for CostType::Activation, JointPhases for
     // CostType::Joint. The constructor builds that one.
     using ActivationPhases = PhaseSequencer<GaitScheduler>;
-    using JointPhases      = PhaseSequencer<GaitSchedulerPD>;
+    using JointPhases      = PhaseSequencer<JointGaitScheduler>;
     std::variant<ActivationPhases, JointPhases> phases_;
 
     // task_.noise_sigma as loaded from YAML, snapshotted before any phase

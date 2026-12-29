@@ -1,7 +1,4 @@
 #include "mppi_locomotion_pd.h"
-#include "../../common/activation_cost.h"
-#include "../../common/activation_dynamics.h"
-#include "../../common/activation_gait.h"
 #include "../../common/control_utils.h"
 
 #include <cmath>
@@ -373,10 +370,10 @@ void MPPILocomotionPD::fill_gait_refs()
 
     solve_.gait_ref_q.assign(horizon * NUM_JOINTS, 0.0);
     solve_.gait_ref_dq.assign(horizon * NUM_JOINTS, 0.0);
-    const GaitSchedulerPD* gait = std::get<JointPhases>(phases_).active_gait();
+    const JointGaitScheduler* gait = std::get<JointPhases>(phases_).active_gait();
     if (!gait) return;
     for (int t = 0; t < horizon; ++t)
-        gait->get_phase(t, &solve_.gait_ref_q[t * NUM_JOINTS], &solve_.gait_ref_dq[t * NUM_JOINTS]);
+        gait->get_phase(gait->column(), t, &solve_.gait_ref_q[t * NUM_JOINTS], &solve_.gait_ref_dq[t * NUM_JOINTS]);
 }
 
 void MPPILocomotionPD::update(const RobotState& state)

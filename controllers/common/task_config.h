@@ -40,7 +40,7 @@ inline std::string repo_path(const std::string& rel)
 // ============================================================================
 
 // Variant-specific types (PDParams, each variant's TaskConfig) stay in that
-// variant's utils/. MuscleParams/NUM_MUSCLES: muscle_params.h.
+// variant's utils/. MuscleParams/NUM_MUSCLES: muscle.h.
 
 static constexpr int NUM_JOINTS = 12;   // 4 legs × 3 joints (FR, FL, RR, RL)
 
@@ -140,6 +140,31 @@ struct PushParams {
     int      hold_steps = 0;     // DownForce: control steps each push is held: duration / dt
     double   radius     = 0.0;   // DownForce: m
 };
+
+// Which cost MPPI plans with. Picked per run (--cost) and read from the task's cost_activation or
+// cost_joint block. Both score the base the same way; they differ in how they
+// track the gait:
+//   Activation  activation error against the activation gait
+//               (gait_gen/activation_gaits/<label>.tsv), activation_cost.h
+//   Joint       joint angle and velocity error against the joint table
+//               (gait_gen/gaits/<label>.tsv), and a torque penalty: PD's own
+//               terms (pd/control/mppi_locomotion_pd.cpp), or with the Hill
+//               torque in the muscle variant
+enum class CostType { Activation, Joint };
+
+// The --cost value naming a cost type ("activation", "joint"); nullopt for any other.
+inline std::optional<CostType> parse_cost_type(const std::string& name)
+{
+    if (name == "activation") return CostType::Activation;
+    if (name == "joint")      return CostType::Joint;
+    return std::nullopt;
+}
+
+// The task's YAML block of cost type `type`'s weights.
+inline const char* cost_block(CostType type)
+{
+    return type == CostType::Activation ? "cost_activation" : "cost_joint";
+}
 
 // Task fields common to both variants, parsed by load_task_base()
 // (below). Each variant's TaskConfig derives from this and adds

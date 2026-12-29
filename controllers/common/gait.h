@@ -3,9 +3,8 @@
 // Gait-reference plumbing shared by both variants: reading and cycling through
 // a rows × N gait TSV (rows set by the variant), resolving a task phase to the gait it uses, and
 // sequencing through a task's phases (PhaseSequencer). What the gait rows mean
-// is variant-specific, so each variant derives its own scheduler with a
-// get_phase() for its layout (common/gait_scheduler.h,
-// pd/control/gait_scheduler_pd.h).
+// depends on the cost type, so each has its own scheduler with a get_phase()
+// for its layout (JointGaitScheduler here, GaitScheduler in activation_cost.h).
 //
 // Shared on purpose: phase sequencing (goal thresholds, dwell timing) is identical for the muscle and PD variants so their
 // results stay comparable, and editing it changes both. If one variant needs
@@ -75,8 +74,7 @@ public:
     }
 
 protected:
-    // Column index for `t_offset` steps ahead of the current phase, or of column `start`.
-    int    column(int t_offset)            const { return column(phase_, t_offset); }
+    // Column index `t_offset` steps ahead of column `start`.
     int    column(int start, int t_offset) const { return (start + t_offset) % n_phases_; }
     double value(int row, int column)      const { return gait_[row][column]; }
 
@@ -99,15 +97,33 @@ inline std::string gait_table_path(const std::string& label)
 
 // Repo-relative path of the planned stance forces gait_gen writes beside the
 // table labelled `label` (forces_path() in gait_gen/config.py; used by
-// common/stance_load.h).
+// activation_cost.h).
 inline std::string gait_forces_path(const std::string& label)
 {
     return "gait_gen/gaits/" + label + "_forces.tsv";
 }
 
-// How a variant turns a gait label into the repo-relative file it loads: the
-// joint-space table itself (PD: gait_table_path) or its activation version
-// (muscle: activation_gait_path, common/activation_gait.h).
+// Cycles through a joint-space gait table (gait_table_path()):
+// rows 0..11 = joint positions, rows 12..23 = joint velocities. The joint
+// cost's reference (CostType::Joint, task_config.h) in both variants.
+class JointGaitScheduler : public GaitTable {
+public:
+    JointGaitScheduler() : GaitTable("JointGaitScheduler", 2 * NUM_JOINTS) {}
+
+    // Fill q_ref[NUM_JOINTS]/dq_ref[NUM_JOINTS] with joint position/velocity
+    // references at column (start + t_offset) % n_phases_.
+    void get_phase(int start, int t_offset, double q_ref[NUM_JOINTS], double dq_ref[NUM_JOINTS]) const {
+        const int ph = column(start, t_offset);
+        for (int j = 0; j < NUM_JOINTS; ++j) {
+            q_ref[j]  = value(j, ph);
+            dq_ref[j] = value(NUM_JOINTS + j, ph);
+        }
+    }
+};
+
+// How a cost type turns a gait label into the repo-relative file it loads: the
+// joint-space table itself (joint: gait_table_path) or its activation version
+// (activation: activation_gait_path, activation_cost.h).
 using GaitPathOf = std::string (*)(const std::string& label);
 
 // The key a phase's gait is loaded and stored under: its gait_path override
@@ -139,8 +155,8 @@ void load_gaits(std::unordered_map<std::string, Gait>& gaits, GaitPathOf path_of
 // Walks a task's ordered phase (waypoint) sequence, matching RTWholeBodyMPPI's
 // next_goal(). Owns the task's gaits and exposes, for the controller's cost:
 // the current phase and MotionCommand, the active gait, and whether the robot
-// is dwelling at a waypoint. Gait is the variant's scheduler (GaitScheduler /
-// GaitSchedulerPD). Anything that depends on the variant's action space (e.g.
+// is dwelling at a waypoint. Gait is the cost type's scheduler (GaitScheduler /
+// JointGaitScheduler). Anything that depends on the variant's action space (e.g.
 // the per-phase noise_sigma override) is applied by the controller, using
 // current_phase() whenever init()/advance() report a new phase.
 //

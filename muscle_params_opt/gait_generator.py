@@ -1,5 +1,5 @@
 """
-Importable gait generation — mirrors controllers/common/activation_gait.cpp
+Importable gait generation — mirrors controllers/common/activation_cost.cpp
 but accepts muscle params directly instead of reading from tasks.yaml.
 
 Used by the CMA-ES optimizer to generate each candidate's activation gaits into
@@ -13,7 +13,7 @@ import os
 import mujoco
 
 REPO_ROOT  = os.path.join(os.path.dirname(__file__), "..")
-MODEL      = os.path.join(REPO_ROOT, "controllers", "common", "go2", "go2.xml")   # gait_gen's model, as activation_gait.cpp
+MODEL      = os.path.join(REPO_ROOT, "controllers", "common", "go2", "go2.xml")   # gait_gen's model, as activation_cost.cpp
 GAIT_DIR   = os.path.join(REPO_ROOT, "gait_gen", "gaits")   # joint-space gait tables and their planned forces
 
 NUM_JOINTS = 12
@@ -154,7 +154,7 @@ def generate_gait(label, output_path, muscle_params, stiffness=0.75):
 
     def get_loaded_torques(q_joints, dq_joints, foot_forces):
         """qfrc_bias − Σ J_footᵀ F_foot, as loaded_joint_torques() in
-        controllers/common/stance_load.h; body still and level."""
+        controllers/common/activation_cost.h; body still and level."""
         mujoco.mj_resetData(model, data)
         for i in range(NUM_JOINTS):
             data.qpos[_qa_adr[i]]  = q_joints[i]
@@ -182,7 +182,7 @@ def generate_gait(label, output_path, muscle_params, stiffness=0.75):
             n_infeasible += infeasible
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    out_array = np.vstack([a1_out, a2_out, forces])   # GaitScheduler's 36-row layout (activation_gait.h)
+    out_array = np.vstack([a1_out, a2_out, forces])   # GaitScheduler's 36-row layout (activation_cost.h)
     np.savetxt(output_path, out_array, delimiter='\t', fmt='%.8f')
 
     return n_infeasible

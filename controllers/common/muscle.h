@@ -1,9 +1,88 @@
 #pragma once
 
-#include <cmath>
+// The antagonistic Hill muscle: its parameters, activation dynamics, forces,
+// and their inversion. The muscle variant's actuators, and what the activation
+// cost of either variant inverts (activation_cost.h).
+
 #include <algorithm>
-#include "activation_dynamics.h"
-#include "muscle_params.h"
+#include <cmath>
+#include <string>
+
+#include "task_config.h"
+
+// ============================================================================
+// Parameters
+// ============================================================================
+
+static constexpr int NUM_MUSCLES = 2 * NUM_JOINTS;  // antagonistic pair per joint
+
+struct MuscleParams {
+    double act_bandwidth = 100.0;              // activation filter bandwidth (Hz)
+    double peak_force[NUM_JOINTS] = {};        // peak isometric force (N), scales FL*FV output
+    double lce_min[NUM_JOINTS]    = {};        // min fiber length (normalized by l_opt)
+    double lce_max[NUM_JOINTS]    = {};        // max fiber length (normalized by l_opt)
+    double phi_min[NUM_JOINTS]    = {};        // joint angle (rad) mapping to lce_min for agonist
+    double phi_max[NUM_JOINTS]    = {};        // joint angle (rad) mapping to lce_max for agonist
+    double vmax[NUM_JOINTS]       = {};        // max contraction velocity (fiber lengths / s)
+    double FVmax[NUM_JOINTS]      = {};        // eccentric force amplification (>1)
+    double pFLmax[NUM_JOINTS]     = {};        // passive force at max extension
+    double kd_sim[NUM_JOINTS]     = {};        // MuJoCo joint damping (applied to sim dofs)
+
+    // Co-contraction level in [0, 1]: where on the torque-balance line (all
+    // activation pairs producing the required joint torque) activations are
+    // chosen. 0.5 = minimum co-contraction, 1.0 = maximum (stiffest). Used for
+    // the warm start (holding the settled standing pose), for inverting rollout
+    // states in the gait-tracking cost, and for generating the activation gaits
+    // (activation_cost.h), which regenerate when it changes.
+    double stiffness = 0.75;
+
+    // Ablation switches, set from the task's optional `ablation:` block (all
+    // true = the full model; see run_breakdown.sh). The Hill switches apply to both
+    // hill_compute_torques and hill_invert_torque, so the gait reference, the
+    // gait-tracking cost and the warm start use the same muscle model as the
+    // rollouts. All Hill switches off leaves a linear actuator:
+    // tau = r * peak_force * (a2 - a1).
+    bool activation_dynamics = true;   // false: activation = command (no first-order filter)
+    bool use_fl              = true;   // false: active force-length = 1
+    bool use_fv              = true;   // false: force-velocity = 1
+    bool use_passive         = true;   // false: no passive parallel force
+};
+
+// The muscle parameters of a muscle task: its `muscle:` block and optional
+// `ablation:` block. Throws on a missing or invalid value.
+MuscleParams load_muscle_params(const YAML::Node& task, const std::string& task_name);
+
+// ============================================================================
+// Activation dynamics
+// ============================================================================
+
+// First-order activation dynamics, shared by both variants: the muscle variant
+// filters its activations with it (hill_compute_torques)
+// and the PD variant its joint targets (MPPILocomotionPD, when the task has an
+// `activation_dynamics:` block).
+//
+// Each step, state moves alpha of the way toward cmd:
+//   state += alpha * (cmd - state)
+// i.e. an exponential moving average of the commands. With alpha from
+// filter_alpha() this is d(state)/dt = bandwidth * (cmd - state) (time constant
+// 1/bandwidth) integrated exactly for a command held over the step.
+inline void activation_dynamics(const double* cmd, double* state, int n, double alpha)
+{
+    for (int i = 0; i < n; ++i)
+        state[i] += alpha * (cmd[i] - state[i]);
+}
+
+// alpha for a first-order filter of rate `bandwidth` (1/s) over a step of dt:
+// the exact discretization 1 − e^(−bandwidth·dt), so the step response matches
+// the continuous filter at every sample. INFINITY gives exactly 1 (no lag).
+inline double filter_alpha(double bandwidth, double dt)
+{
+    return std::isinf(bandwidth) ? 1.0 : 1.0 - std::exp(-bandwidth * dt);
+}
+
+// ============================================================================
+// Hill model
+// ============================================================================
 
 // Antagonistic Hill muscle model
 // Each joint j is driven by two virtual muscles: agonist (2*j) and antagonist (2*j+1).
@@ -69,7 +148,7 @@ static inline double passive_force_length(double length, double max, double b) {
 
 // Invert Hill model for one joint: given (q, dq, tau_req), return implied (a1, a2).
 // tau_req is the joint torque to produce: qfrc_bias (gravity + Coriolis) less
-// the planned stance forces (loaded_joint_torques(), stance_load.h) in the
+// the planned stance forces (loaded_joint_torques(), activation_cost.h) in the
 // gait-tracking cost, as during gait generation; the standing holding torque
 // (qfrc_bias − qfrc_constraint) for the warm start.
 // stiffness in [0,1] (MuscleParams::stiffness): 0.0 = minimum co-contraction,
@@ -225,7 +304,7 @@ inline void hill_torques(
 //
 // Activation dynamics: first-order filter at act_bandwidth Hz (alpha = 1, i.e.
 // activation = command, when MuscleParams::activation_dynamics is off),
-// discretized exactly (filter_alpha(), common/activation_dynamics.h).
+// discretized exactly (filter_alpha()).
 // dt must be the physics timestep (task_.motor.physics_dt), not the control period.
 // Torques from hill_torques() at the filtered activations.
 inline void hill_compute_torques(
@@ -239,7 +318,7 @@ inline void hill_compute_torques(
 {
     const double alpha = p.activation_dynamics ? filter_alpha(p.act_bandwidth, dt) : 1.0;
 
-    // First-order activation filter (common/activation_dynamics.h), on commands
+    // First-order activation filter, on commands
     // clamped to [0, 1].
     double ctrl[NUM_MUSCLES];
     for (int m = 0; m < NUM_MUSCLES; ++m) ctrl[m] = std::clamp(act_cmd[m], 0.0, 1.0);

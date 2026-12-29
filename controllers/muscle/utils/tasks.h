@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "../../common/muscle_params.h"
+#include "../../common/muscle.h"
 #include "../../common/task_config.h"
 
 // Default task file for every muscle-variant binary (absolute, see common/task_config.h).

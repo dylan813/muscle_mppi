@@ -1,7 +1,5 @@
 #include "mppi_locomotion.h"
 #include "flow_policy.h"
-#include "../../common/activation_cost.h"
-#include "../../common/activation_gait.h"
 #include "../../common/control_utils.h"
 #include "../../common/harness.h"   // settle_standing() for the warm start
 
@@ -82,7 +80,7 @@ MPPILocomotion::MPPILocomotion(const std::string& task_name, const std::string& 
 
     // A phase's desired_gait label is the joint-space table
     // gait_gen/gaits/<label>.tsv. The activation cost tracks its activation
-    // version (common/activation_gait.h): make each one current for
+    // version (common/activation_cost.h): make each one current for
     // this table and these muscle parameters (regenerating it if needed). A
     // gait_path override is an activation gait, used as is. The joint cost
     // tracks the table itself, so it takes no gait_path override.

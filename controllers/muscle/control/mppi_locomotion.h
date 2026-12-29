@@ -8,11 +8,10 @@
 
 #include "base_mppi.h"
 #include "observation.h"
-#include "../../common/cost_type.h"
-#include "../../common/gait_scheduler.h"
+#include "../../common/activation_cost.h"
+#include "../../common/gait.h"
 #include "../../common/motor.h"
 #include "../../common/muscle.h"
-#include "../../common/stance_load.h"
 
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
@@ -377,5 +376,5 @@ private:
     double              policy_y_[OBS_DIM] = {};
     std::vector<double> policy_prev_, policy_noise_;
 
-    FootGeoms feet_;   // the gait cost's planned stance forces act at these (stance_load.h)
+    FootGeoms feet_;   // the gait cost's planned stance forces act at these (common/activation_cost.h)
 };

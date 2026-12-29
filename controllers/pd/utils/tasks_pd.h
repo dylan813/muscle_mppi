@@ -9,7 +9,7 @@
 inline const std::string kDefaultTasksPdYaml = repo_path("controllers/pd/utils/tasks_pd.yaml");
 
 // Direct joint-space PD gains — replaces MuscleParams in the muscle-actuated
-// variant (see common/muscle.h / common/muscle_params.h). tau[j] = kp[j]*(q_des[j]-q[j])
+// variant (see MuscleParams, common/muscle.h). tau[j] = kp[j]*(q_des[j]-q[j])
 // - kd[j]*dq[j], matching RTWholeBodyMPPI's actuator-level PD law.
 struct PDParams {
     double kp[NUM_JOINTS] = {};
@@ -26,7 +26,7 @@ struct PDParams {
     // Activation dynamics on the joint targets, set from the task's optional
     // `activation_dynamics:` block (absent = plain PD). The PD law then acts on
     // q_des passed through the muscle variant's activation filter
-    // (common/activation_dynamics.h):
+    // (common/muscle.h):
     //   q_filt += alpha * (q_des - q_filt),   alpha = act_bandwidth * dt.
     bool   activation_dynamics = false;
     double act_bandwidth       = 0.0;   // filter rate (1/s); time constant 1/act_bandwidth

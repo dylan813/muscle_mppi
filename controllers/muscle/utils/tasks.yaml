@@ -100,7 +100,7 @@ default_muscle_quad: &default_muscle_quad
 
 # -----------------------------------------------------------------------
 # Cost blocks: every task has two, one per cost type, picked per run with
-# --cost (CostType in controllers/common/cost_type.h). Both take
+# --cost (CostType in controllers/common/task_config.h). Both take
 # the base weights pos_x/y/z, orientation, vel_x/y/z and ang_vel.
 #   cost_activation   activation: activation error against the activation gait
 #   cost_joint        PD's gait terms: joint (angle) and joint_vel (velocity)
@@ -181,7 +181,7 @@ walk:
     torque:        [0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001,  0.001, 0.001, 0.001]
 
   # Component ablation study settings: goal x = 2.0 m within 20 s. The ablation
-  # switches (MuscleParams in common/muscle_params.h) are added per condition by
+  # switches (MuscleParams in common/muscle.h) are added per condition by
   # run_breakdown.sh, which runs this task with each generated YAML.
   sim_duration: 20.0
 
