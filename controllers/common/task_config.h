@@ -39,8 +39,8 @@ inline std::string repo_path(const std::string& rel)
 // Core types
 // ============================================================================
 
-// Variant-specific types (MuscleParams/NUM_MUSCLES, PDParams, each variant's
-// TaskConfig) stay in that variant's utils/.
+// Variant-specific types (PDParams, each variant's TaskConfig) stay in that
+// variant's utils/. MuscleParams/NUM_MUSCLES: muscle_params.h.
 
 static constexpr int NUM_JOINTS = 12;   // 4 legs × 3 joints (FR, FL, RR, RL)
 

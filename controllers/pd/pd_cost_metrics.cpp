@@ -8,7 +8,8 @@
 //
 // <task> and <yaml> must be what the pd_sync_sim_controller run used: the cost weights,
 // PD gains and gait the contexts were saved under (control/context_files_pd.h);
-// <threads> the OpenMP threads the rollouts run on. The controller is built,
+// <threads> the OpenMP threads the rollouts run on. Scores the joint cost: the
+// only one --contexts saves references for. The controller is built,
 // and the run's contexts loaded, once.
 //
 // Speaks binary over stdin/stdout, in this machine's byte order. Everything
@@ -82,7 +83,7 @@ int main(int argc, char** argv)
     dup2(STDERR_FILENO, STDOUT_FILENO);
 
     try {
-        MPPILocomotionPD mppi(task_name, yaml);
+        MPPILocomotionPD mppi(task_name, yaml, CostType::Joint);
         omp_set_num_threads(threads);
         const TaskConfig& task = mppi.task_ref();
         const int32_t n_values = task.n_knots * NUM_JOINTS;

@@ -103,14 +103,14 @@ Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and 
 cd muscle_mppi/controllers/build
 ./sync_sim_controller --cost activation              # task "walk"
 ./sync_sim_controller walk_rough --cost joint        # any task in controllers/muscle/utils/tasks.yaml
-./pd_sync_sim_controller walk           # tasks in controllers/pd/utils/tasks_pd.yaml
+./pd_sync_sim_controller walk --cost joint           # tasks in controllers/pd/utils/tasks_pd.yaml
 ```
 
 Output goes to `analysis/data/sync_sim/` (or `pd_sync_sim/`): `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `sync_sim` by default. A re-run with the same name replaces all three.
 
 | Flag | Effect |
 |---|---|
-| `--cost activation\|joint` | `sync_sim_controller` only, required: the cost MPPI plans with, weighted by the task's `cost_activation` or `cost_joint` block — activation error against the activation gait, or PD's joint angle, joint velocity and torque (Hill) terms against the joint table |
+| `--cost activation\|joint` | required: the cost MPPI plans with, weighted by the task's `cost_activation` or `cost_joint` block — activation error against the activation gait, or joint angle and velocity error against the joint table plus a torque term (Hill torque for muscle, PD torque for PD). PD's activation cost scores the rollout's state with the muscle parameters of the same-named task in `muscle_yaml` |
 | `--name <run>` | name the output files, e.g. `--name rough/test1` → `analysis/data/sync_sim/rough/test1.*` |
 | `--no-gif` | skip the GIF (and delete any old GIF of that name) |
 | `--save <name>` | also copy the run into `analysis/log/trials/<name>/trial_NNN/` |
@@ -128,9 +128,9 @@ MUJOCO_GL=egl python3 analysis/render_gif.py <qpos.csv> <out.gif> <task>
 
 `run_trials.sh` runs each sim N times sequentially with `--save`, and also keeps each run's console output:
 ```bash
-./run_trials.sh --muscle-cost activation                    # 100 muscle + 100 PD runs of guinea_fowl, under trials/workshop/
-./run_trials.sh --muscle-cost joint -n 20 -t walk -N flat
-./run_trials.sh --muscle-cost activation --muscle-only      # or --pd-only (no --muscle-cost); --tee mirrors output; --gif renders GIFs
+./run_trials.sh --muscle-cost activation --pd-cost joint     # 100 muscle + 100 PD runs of guinea_fowl, under trials/workshop/
+./run_trials.sh --muscle-cost joint --pd-cost joint -n 20 -t walk -N flat
+./run_trials.sh --muscle-cost activation --muscle-only      # or --pd-cost activation --pd-only; --tee mirrors output; --gif renders GIFs
 ```
 
 ```

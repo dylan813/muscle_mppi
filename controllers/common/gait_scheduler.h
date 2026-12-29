@@ -1,13 +1,13 @@
 #pragma once
 
-#include "stance_load.h"   // NUM_FOOT_FORCES
-#include "../utils/tasks.h"
-#include "../../common/gait.h"
+#include "gait.h"
+#include "muscle_params.h"   // NUM_MUSCLES
+#include "stance_load.h"     // NUM_FOOT_FORCES
 
 // Cycles through an activation gait TSV (activation_gait.h): rows 0..11 = a1,
 // rows 12..23 = a2, rows 24..35 = the planned stance forces the activations
 // were generated with (FR, FL, RR, RL × world x, y, z; stance_load.h).
-// Loading, advancing and thread-safety rules come from GaitTable (common/gait.h).
+// Loading, advancing and thread-safety rules come from GaitTable (gait.h).
 class GaitScheduler : public GaitTable {
 public:
     GaitScheduler() : GaitTable("GaitScheduler", 2 * NUM_JOINTS + NUM_FOOT_FORCES) {}
@@ -30,7 +30,7 @@ public:
     }
 };
 
-// Cycles through a joint-space gait table (gait_table_path(), common/gait.h):
+// Cycles through a joint-space gait table (gait_table_path(), gait.h):
 // rows 0..11 = joint positions, rows 12..23 = joint velocities. The joint
 // cost's reference (CostType::Joint, mppi_locomotion.h); the same reader as
 // PD's GaitSchedulerPD (pd/control/gait_scheduler_pd.h).

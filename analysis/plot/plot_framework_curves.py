@@ -4,7 +4,7 @@ active force-length, and force-velocity.
 
 Deliberately unquantified — axis labels only, no tick numbers — so each panel
 drops into a block diagram as a shape rather than as a data plot. The curves are
-still the real ones: every function below mirrors controllers/muscle/control/muscle.h,
+still the real ones: every function below mirrors controllers/common/muscle.h,
 and the parameters come from tasks.yaml.
 
 Writes three SVGs to figures/:

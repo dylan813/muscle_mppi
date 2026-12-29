@@ -14,7 +14,7 @@
 //
 // --cost (required) picks the cost MPPI plans with, and the task's
 // cost_activation or cost_joint block it is weighted by (CostType in
-// control/mppi_locomotion.h).
+// ../common/cost_type.h).
 //
 // --save copies this run's CSVs, once it finishes, into
 // analysis/log/trials/<name>/trial_NNN/ — one directory per run, so

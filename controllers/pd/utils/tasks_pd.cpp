@@ -12,6 +12,10 @@ TaskConfig load_task(const std::string& task_name, const std::string& yaml_path)
     TaskConfig cfg;
     load_task_base(t, cfg);
 
+    if (t["cost"])
+        throw std::runtime_error("Task '" + task_name + "': 'cost' is split into 'cost_joint' (the same keys) "
+                                 "and 'cost_activation', picked with --cost. Update " + yaml_path);
+
     load_doubles(t["nominal_pose"], cfg.nominal_pose, NUM_JOINTS, "nominal_pose");
 
     const YAML::Node& pd = t["pd"];

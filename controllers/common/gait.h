@@ -4,7 +4,7 @@
 // a rows × N gait TSV (rows set by the variant), resolving a task phase to the gait it uses, and
 // sequencing through a task's phases (PhaseSequencer). What the gait rows mean
 // is variant-specific, so each variant derives its own scheduler with a
-// get_phase() for its layout (muscle/control/gait_scheduler.h,
+// get_phase() for its layout (common/gait_scheduler.h,
 // pd/control/gait_scheduler_pd.h).
 //
 // Shared on purpose: phase sequencing (goal thresholds, dwell timing) is identical for the muscle and PD variants so their
@@ -99,7 +99,7 @@ inline std::string gait_table_path(const std::string& label)
 
 // Repo-relative path of the planned stance forces gait_gen writes beside the
 // table labelled `label` (forces_path() in gait_gen/config.py; used by
-// muscle/control/stance_load.h).
+// common/stance_load.h).
 inline std::string gait_forces_path(const std::string& label)
 {
     return "gait_gen/gaits/" + label + "_forces.tsv";
@@ -107,7 +107,7 @@ inline std::string gait_forces_path(const std::string& label)
 
 // How a variant turns a gait label into the repo-relative file it loads: the
 // joint-space table itself (PD: gait_table_path) or its activation version
-// (muscle: activation_gait_path, muscle/control/activation_gait.h).
+// (muscle: activation_gait_path, common/activation_gait.h).
 using GaitPathOf = std::string (*)(const std::string& label);
 
 // The key a phase's gait is loaded and stored under: its gait_path override

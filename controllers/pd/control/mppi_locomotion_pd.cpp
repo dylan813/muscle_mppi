@@ -1,5 +1,7 @@
 #include "mppi_locomotion_pd.h"
+#include "../../common/activation_cost.h"
 #include "../../common/activation_dynamics.h"
+#include "../../common/activation_gait.h"
 #include "../../common/control_utils.h"
 
 #include <cmath>
@@ -13,7 +15,7 @@
 
 // Cost-shaping PD gains for the control-effort term (RTWholeBodyMPPI's
 // hardcoded kp = 50, kd = 3 — see step_cost() for why these differ from the
-// actuator's own gains). Shared by step_cost() and the [cost] log in update().
+// actuator's own gains).
 static constexpr double kCostKp = 50.0;
 static constexpr double kCostKd = 3.0;
 
@@ -21,14 +23,34 @@ static constexpr double kCostKd = 3.0;
 // Constructor
 // ============================================================================
 
-MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::string& yaml_path)
-    : BaseMPPIPD(load_task(task_name, yaml_path))
+// Per-joint weights `key` of block c into w; left at 0 when c has no such key.
+static void load_joint_weights(const YAML::Node& c, const char* key, double w[NUM_JOINTS])
+{
+    if (!c[key]) return;
+    for (int j = 0; j < NUM_JOINTS; ++j) w[j] = c[key][j].as<double>();
+}
+
+// Cost block keys that were renamed, as (old, new). Loading skips unknown
+// keys, so an old one would otherwise leave its weights at 0.
+static const std::pair<const char*, const char*> kRenamedCostKeys[] = {
+    {"gait_ref_weights", "joint"}, {"gait_ref", "joint"}, {"joint_vel_weights", "joint_vel"},
+    {"control_effort_weights", "torque"}};
+
+MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::string& yaml_path, CostType cost_type)
+    : BaseMPPIPD(load_task(task_name, yaml_path)), cost_type_(cost_type)
 {
     pd_ = task_.pd;
 
     {
         YAML::Node root = YAML::LoadFile(yaml_path);
-        const YAML::Node& c = root[task_name]["cost"];
+        const YAML::Node& c = root[task_name][cost_block(cost_type_)];
+        if (!c)
+            throw std::runtime_error("Task '" + task_name + "' has no " + cost_block(cost_type_)
+                                     + " block in " + yaml_path);
+        for (const auto& [old_key, new_key] : kRenamedCostKeys)
+            if (c[old_key])
+                throw std::runtime_error("Task '" + task_name + "': " + cost_block(cost_type_) + "." + old_key
+                                         + " is renamed " + new_key + ". Update " + yaml_path);
         cost_.pos_x       = c["pos_x"]       ? c["pos_x"].as<double>()       : 0.0;
         cost_.pos_y       = c["pos_y"]       ? c["pos_y"].as<double>()       : 0.0;
         cost_.pos_z       = c["pos_z"]       ? c["pos_z"].as<double>()       : 0.0;
@@ -38,39 +60,45 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
         cost_.vel_z       = c["vel_z"]       ? c["vel_z"].as<double>()       : 0.0;
         cost_.ang_vel     = c["ang_vel"]     ? c["ang_vel"].as<double>()     : 0.0;
 
-        // Renamed keys, as (old, new). Loading skips unknown keys, so an old
-        // one would otherwise leave its weights at 0.
-        static const std::pair<const char*, const char*> renamed[] = {
-            {"gait_ref_weights", "joint"}, {"gait_ref", "joint"}, {"joint_vel_weights", "joint_vel"},
-            {"control_effort_weights", "torque"}};
-        for (const auto& [old_key, new_key] : renamed)
-            if (c[old_key])
-                throw std::runtime_error("Task '" + task_name + "': cost." + old_key + " is renamed " + new_key
-                                         + ". Update " + yaml_path);
+        if (cost_type_ == CostType::Activation) {
+            load_joint_weights(c, "activation", cost_.activation_weights);
 
-        if (c["joint"]) {
-            const auto& gw = c["joint"];
-            for (int j = 0; j < NUM_JOINTS; ++j)
-                cost_.gait_ref_weights[j] = gw[j].as<double>();
-        }
-        if (c["joint_vel"]) {
-            const auto& jv = c["joint_vel"];
-            for (int j = 0; j < NUM_JOINTS; ++j)
-                cost_.joint_vel_weights[j] = jv[j].as<double>();
-        }
-        if (c["torque"]) {
-            const auto& ce = c["torque"];
-            for (int j = 0; j < NUM_JOINTS; ++j)
-                cost_.control_effort_weights[j] = ce[j].as<double>();
+            // The muscles come from the muscle variant's task of the same
+            // name, so both variants score with one set of parameters.
+            if (!c["muscle_yaml"])
+                throw std::runtime_error("Task '" + task_name + "': cost_activation needs muscle_yaml, the task file "
+                                         "whose '" + task_name + "' task has the muscle parameters");
+            const std::string muscle_yaml = repo_path(c["muscle_yaml"].as<std::string>());
+            muscle_ = load_muscle_params(load_task_node(task_name, muscle_yaml), task_name);
+            feet_   = require_foot_geoms(model_);
+            std::printf("[pd] activation cost: muscle parameters %s from %s\n",
+                        muscle_fingerprint(muscle_).c_str(), muscle_yaml.c_str());
+        } else {
+            load_joint_weights(c, "joint",     cost_.gait_ref_weights);
+            load_joint_weights(c, "joint_vel", cost_.joint_vel_weights);
+            load_joint_weights(c, "torque",    cost_.control_effort_weights);
         }
     }
 
     // Load the task's gaits and activate phase 0 (see PhaseSequencer::init()),
     // then apply phase 0's noise override against the YAML baseline. A phase's
     // desired_gait label is the joint-space table gait_gen/gaits/<label>.tsv
-    // (gait_table_path(), common/gait.h), tracked as is.
+    // (gait_table_path(), common/gait.h). The joint cost tracks it as is; the
+    // activation cost tracks its activation version, made current for this
+    // table and these muscles first. A gait_path override is a joint-space
+    // table, so only the joint cost takes one.
     std::memcpy(base_noise_sigma_, task_.noise_sigma, sizeof(base_noise_sigma_));
-    phases_.init(task_.phases, gait_table_path);
+    if (cost_type_ == CostType::Activation) {
+        for (const TaskPhase& p : task_.phases) {
+            if (!p.gait_path.empty())
+                throw std::runtime_error("Task '" + task_name + "': gait_path " + p.gait_path
+                                         + " is a joint-space table; the activation cost tracks desired_gait's activation gait");
+            ensure_activation_gait(p.desired_gait, muscle_);
+        }
+        phases_.emplace<ActivationPhases>().init(task_.phases, activation_gait_path);
+    } else {
+        phases_.emplace<JointPhases>().init(task_.phases, gait_table_path);
+    }
     apply_phase_noise();
 
     // Seed trajectory_ and real_q_des_ with the task's nominal pose — sensible
@@ -82,9 +110,6 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
             trajectory_[t * NUM_JOINTS + j] = task_.nominal_pose[j];
     std::memcpy(real_q_des_, task_.nominal_pose, sizeof(real_q_des_));
     std::memcpy(real_q_filt_, task_.nominal_pose, sizeof(real_q_filt_));
-
-    solve_.gait_ref_q.assign(task_.horizon * NUM_JOINTS, 0.0);
-    solve_.gait_ref_dq.assign(task_.horizon * NUM_JOINTS, 0.0);
 
     // Motor (common/motor.h): its velocity feedback is the PD law's kd (plus
     // any driver kd). From here on it applies the torque limits, and its
@@ -155,7 +180,7 @@ void MPPILocomotionPD::apply_phase_noise()
 {
     // Per-phase noise_sigma override, falling back to the task-level
     // baseline.
-    const TaskPhase* p = phases_.current_phase();
+    const TaskPhase* p = std::visit([](const auto& s) { return s.current_phase(); }, phases_);
     if (p && p->has_noise_sigma)
         std::memcpy(task_.noise_sigma, p->noise_sigma, sizeof(task_.noise_sigma));
     else
@@ -185,7 +210,7 @@ RolloutCostPD MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, cons
     for (int t = 0; t < task_.horizon; ++t) {
         const double* q_des = &plan[t * NUM_JOINTS];
         step_model(d, q_des, q_filt);
-        total_cost += step_cost(d, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS], q_des, c, terms);
+        total_cost += step_cost(d, t, q_des, c, terms);
     }
 
     const bool valid = std::isfinite(total_cost);
@@ -200,8 +225,14 @@ double MPPILocomotionPD::plan_cost()
 void MPPILocomotionPD::score_plans(const RolloutContextPD& c, const double* plans, int n, RolloutCostPD* out)
 {
     const int stride = task_.horizon * NUM_JOINTS;
-    if (c.gait_ref_q.size() != static_cast<size_t>(stride) || c.gait_ref_dq.size() != static_cast<size_t>(stride))
-        throw std::runtime_error("score_plans: the context's gait references are not horizon x NUM_JOINTS");
+    if (cost_type_ == CostType::Activation) {
+        if (c.gait_ref.size() != static_cast<size_t>(task_.horizon * NUM_MUSCLES))
+            throw std::runtime_error("score_plans: the context's gait_ref is not horizon x NUM_MUSCLES");
+        if (c.gait_forces.size() != static_cast<size_t>(task_.horizon * NUM_FOOT_FORCES))
+            throw std::runtime_error("score_plans: the context's gait_forces is not horizon x NUM_FOOT_FORCES");
+    } else if (c.gait_ref_q.size() != static_cast<size_t>(stride) || c.gait_ref_dq.size() != static_cast<size_t>(stride)) {
+        throw std::runtime_error("score_plans: the context's joint gait references are not horizon x NUM_JOINTS");
+    }
 
     // Each thread rolls out on its own mjData, so data_ stays as update() left it.
     #pragma omp parallel
@@ -241,10 +272,8 @@ void MPPILocomotionPD::base_state(mjData* d, double pos[3], double vel_body[3]) 
     world_to_body(rot, d->qvel, vel_body);
 }
 
-double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS],
-                                   const double gait_ref_dq[NUM_JOINTS],
-                                   const double q_des[NUM_JOINTS], const RolloutContextPD& c,
-                                   CostTermsPD& terms) const
+double MPPILocomotionPD::step_cost(mjData* d, int t, const double q_des[NUM_JOINTS],
+                                   const RolloutContextPD& c, CostTermsPD& terms) const
 {
     const CostWeights& w = cost_;
     double cost = 0.0;
@@ -276,6 +305,16 @@ double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS
         add(terms.ang_vel, w.ang_vel * (wx*wx + wy*wy + wz*wz));
     }
 
+    if (cost_type_ == CostType::Activation) {
+        add(terms.activation, activation_gait_cost(model_, d, feet_, act_qpos_adr_, act_qvel_adr_, muscle_,
+                                                   w.activation_weights, &c.gait_ref[t * NUM_MUSCLES],
+                                                   &c.gait_forces[t * NUM_FOOT_FORCES]));
+        return cost;
+    }
+
+    const double* gait_ref_q  = &c.gait_ref_q[t * NUM_JOINTS];
+    const double* gait_ref_dq = &c.gait_ref_dq[t * NUM_JOINTS];
+
     for (int j = 0; j < NUM_JOINTS; ++j) {
         if (w.gait_ref_weights[j] == 0.0) continue;
         const double q_j = d->qpos[act_qpos_adr_[j]];
@@ -301,8 +340,7 @@ double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS
     // gain pair and we mirror it rather than "correcting" it; (2) x_joint /
     // v_joint are the POST-step joint state (Python scores the rollout state
     // recorded after the control was applied), which is what d holds here
-    // since step_cost() runs after mj_step(). kCostKp/kCostKd are defined at
-    // the top of this file so the [cost] log in update() uses the same pair.
+    // since step_cost() runs after mj_step().
     for (int j = 0; j < NUM_JOINTS; ++j) {
         if (w.control_effort_weights[j] == 0.0) continue;
         const double u_error = kCostKp * (q_des[j] - d->qpos[act_qpos_adr_[j]])
@@ -317,6 +355,30 @@ double MPPILocomotionPD::step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS
 // Main solve
 // ============================================================================
 
+void MPPILocomotionPD::fill_gait_refs()
+{
+    const int horizon = task_.horizon;
+
+    if (cost_type_ == CostType::Activation) {
+        solve_.gait_ref.assign(horizon * NUM_MUSCLES, 0.0);
+        solve_.gait_forces.assign(horizon * NUM_FOOT_FORCES, 0.0);
+        const GaitScheduler* gait = std::get<ActivationPhases>(phases_).active_gait();
+        if (!gait) return;
+        for (int t = 0; t < horizon; ++t) {
+            gait->get_phase(gait->column(), t, &solve_.gait_ref[t * NUM_MUSCLES]);
+            gait->get_forces(gait->column(), t, &solve_.gait_forces[t * NUM_FOOT_FORCES]);
+        }
+        return;
+    }
+
+    solve_.gait_ref_q.assign(horizon * NUM_JOINTS, 0.0);
+    solve_.gait_ref_dq.assign(horizon * NUM_JOINTS, 0.0);
+    const GaitSchedulerPD* gait = std::get<JointPhases>(phases_).active_gait();
+    if (!gait) return;
+    for (int t = 0; t < horizon; ++t)
+        gait->get_phase(t, &solve_.gait_ref_q[t * NUM_JOINTS], &solve_.gait_ref_dq[t * NUM_JOINTS]);
+}
+
 void MPPILocomotionPD::update(const RobotState& state)
 {
     const auto t_start = std::chrono::steady_clock::now();
@@ -329,14 +391,9 @@ void MPPILocomotionPD::update(const RobotState& state)
     // common/control_utils.h).
     solve_.state = state;
     std::memcpy(solve_.q_filt, real_q_filt_, NUM_JOINTS * sizeof(double));
-    for (int t = 0; t < task_.horizon; ++t) {
-        double* ref_q  = &solve_.gait_ref_q[t * NUM_JOINTS];
-        double* ref_dq = &solve_.gait_ref_dq[t * NUM_JOINTS];
-        std::fill(ref_q, ref_q + NUM_JOINTS, 0.0);
-        std::fill(ref_dq, ref_dq + NUM_JOINTS, 0.0);
-        if (phases_.active_gait()) phases_.active_gait()->get_phase(t, ref_q, ref_dq);
-    }
-    goal_facing_quat(command().goal_pos, state.pos, phases_.dwelling(), solve_.goal_quat);
+    fill_gait_refs();
+    const bool dwelling = std::visit([](const auto& p) { return p.dwelling(); }, phases_);
+    goal_facing_quat(command().goal_pos, state.pos, dwelling, solve_.goal_quat);
     solve_.command = command();
 
     // Warm-start: shift trajectory_ forward by 1 step (see common/control_utils.h).
@@ -376,77 +433,19 @@ void MPPILocomotionPD::update(const RobotState& state)
     // Cost breakdown logging — every 50 updates (0.5 s of sim time at dt = 0.01).
     static constexpr int LOG_INTERVAL = 50;
     if (++log_counter_ % LOG_INTERVAL == 0) {
-        mjData* dl = data_[task_.n_samples];
-        set_mj_state(dl, state);
-        double q_filt_l[NUM_JOINTS];
-        std::memcpy(q_filt_l, real_q_filt_, NUM_JOINTS * sizeof(double));
-
-        double c_pos = 0, c_orient = 0, c_vel = 0, c_ang_vel = 0, c_gait = 0, c_jvel = 0, c_effort = 0;
-
-        for (int t = 0; t < task_.horizon; ++t) {
-            double q_l[NUM_JOINTS], dq_l[NUM_JOINTS];
-            for (int j = 0; j < NUM_JOINTS; ++j) {
-                q_l[j]  = dl->qpos[act_qpos_adr_[j]];
-                dq_l[j] = dl->qvel[act_qvel_adr_[j]];
-            }
-            step_model(dl, &trajectory_[t * NUM_JOINTS], q_filt_l);
-
-            double lpos[3], lvel[3];
-            base_state(dl, lpos, lvel);
-            c_pos += cost_.pos_x * std::abs(lpos[0] - command().goal_pos[0]);
-            c_pos += cost_.pos_y * std::abs(lpos[1] - command().goal_pos[1]);
-            c_pos += cost_.pos_z * std::abs(lpos[2] - command().goal_pos[2]);
-
-            const double q_dot_l  = dl->qpos[3]*solve_.goal_quat[0] + dl->qpos[4]*solve_.goal_quat[1]
-                                   + dl->qpos[5]*solve_.goal_quat[2] + dl->qpos[6]*solve_.goal_quat[3];
-            const double q_dist = 1.0 - std::abs(q_dot_l);
-            c_orient += cost_.orientation * q_dist * q_dist;
-
-            if (cost_.vel_x > 0.0 || cost_.vel_y > 0.0 || cost_.vel_z > 0.0) {
-                c_vel += cost_.vel_x * (lvel[0] - command().vx)*(lvel[0] - command().vx)
-                       + cost_.vel_y * (lvel[1] - command().vy)*(lvel[1] - command().vy)
-                       + cost_.vel_z * lvel[2]*lvel[2];
-            }
-
-            if (cost_.ang_vel > 0.0) {
-                const double wx = dl->qvel[3], wy = dl->qvel[4], wz = dl->qvel[5];
-                c_ang_vel += cost_.ang_vel * (wx*wx + wy*wy + wz*wz);
-            }
-
-            if (phases_.active_gait()) {
-                double gref_q[NUM_JOINTS] = {}, gref_dq[NUM_JOINTS] = {};
-                phases_.active_gait()->get_phase(t, gref_q, gref_dq);
-                for (int j = 0; j < NUM_JOINTS; ++j) {
-                    if (cost_.gait_ref_weights[j] == 0.0) continue;
-                    const double e = q_l[j] - gref_q[j];
-                    c_gait += cost_.gait_ref_weights[j] * e * e;
-                }
-                for (int j = 0; j < NUM_JOINTS; ++j) {
-                    if (cost_.joint_vel_weights[j] == 0.0) continue;
-                    const double e = dq_l[j] - gref_dq[j];
-                    c_jvel += cost_.joint_vel_weights[j] * e * e;
-                }
-            }
-
-            for (int j = 0; j < NUM_JOINTS; ++j) {
-                if (cost_.control_effort_weights[j] == 0.0) continue;
-                // Same cost-shaping gains + post-step state as step_cost().
-                const double u_error = kCostKp * (trajectory_[t * NUM_JOINTS + j]
-                                                  - dl->qpos[act_qpos_adr_[j]])
-                                     - kCostKd * dl->qvel[act_qvel_adr_[j]];
-                c_effort += cost_.control_effort_weights[j] * u_error * u_error;
-            }
-        }
-
-        std::printf("[cost]  pos=%6.1f  orientation=%6.1f  vel=%6.1f  ang_vel=%6.1f  joint=%6.1f  joint_vel=%6.1f  torque=%6.1f"
-                    "  | sample_min=%6.1f  dt=%.1fms\n",
-                    c_pos, c_orient, c_vel, c_ang_vel, c_gait, c_jvel, c_effort, cmin, last_compute_ms_);
+        const CostTermsPD c = rollout_plan(data_[task_.n_samples], trajectory_.data(), solve_).terms;
+        std::printf("[cost]  pos=%6.1f  orientation=%6.1f  vel=%6.1f  ang_vel=%6.1f", c.pos, c.orient, c.vel, c.ang_vel);
+        if (cost_type_ == CostType::Activation)
+            std::printf("  activation=%6.1f", c.activation);
+        else
+            std::printf("  joint=%6.1f  joint_vel=%6.1f  torque=%6.1f", c.gait, c.joint_vel, c.effort);
+        std::printf("  | sample_min=%6.1f  dt=%.1fms\n", cmin, last_compute_ms_);
     }
 
     // Output: step 0 of the weighted-mean trajectory, held by actuate() until the next update().
     for (int j = 0; j < NUM_JOINTS; ++j) real_q_des_[j] = trajectory_[j];
 
-    if (phases_.active_gait()) phases_.active_gait()->advance();
+    std::visit([](auto& p) { if (p.active_gait()) p.active_gait()->advance(); }, phases_);
 
     last_compute_ms_ = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - t_start).count();

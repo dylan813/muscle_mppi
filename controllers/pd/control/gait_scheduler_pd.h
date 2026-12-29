@@ -6,7 +6,7 @@
 // Cycles through a 2*NUM_JOINTS×N joint-space gait TSV (rows 0..NUM_JOINTS-1
 // = joint positions, rows NUM_JOINTS..2*NUM_JOINTS-1 = joint velocities —
 // RTWholeBodyMPPI's original raw gait format, unlike the muscle variant's
-// GaitScheduler (muscle/control/gait_scheduler.h), which stores an agonist/antagonist
+// GaitScheduler (common/gait_scheduler.h), which stores an agonist/antagonist
 // activation pair per joint instead). Used by MPPILocomotionPD's step_cost()
 // for both position-space and velocity-space gait tracking (mirrors
 // RTWholeBodyMPPI's Q_diag[7:19] and Q_diag[25:37] terms).

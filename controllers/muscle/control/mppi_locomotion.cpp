@@ -1,6 +1,7 @@
 #include "mppi_locomotion.h"
-#include "activation_gait.h"
 #include "flow_policy.h"
+#include "../../common/activation_cost.h"
+#include "../../common/activation_gait.h"
 #include "../../common/control_utils.h"
 #include "../../common/harness.h"   // settle_standing() for the warm start
 
@@ -19,12 +20,6 @@
 // ============================================================================
 // Constructor
 // ============================================================================
-
-// The task's YAML block of cost type `type`'s weights.
-static const char* cost_block(CostType type)
-{
-    return type == CostType::Activation ? "cost_activation" : "cost_joint";
-}
 
 // Per-joint weights `key` of block c into w; left at 0 when c has no such key.
 static void load_joint_weights(const YAML::Node& c, const char* key, double w[NUM_JOINTS])
@@ -87,7 +82,7 @@ MPPILocomotion::MPPILocomotion(const std::string& task_name, const std::string& 
 
     // A phase's desired_gait label is the joint-space table
     // gait_gen/gaits/<label>.tsv. The activation cost tracks its activation
-    // version (muscle/control/activation_gait.h): make each one current for
+    // version (common/activation_gait.h): make each one current for
     // this table and these muscle parameters (regenerating it if needed). A
     // gait_path override is an activation gait, used as is. The joint cost
     // tracks the table itself, so it takes no gait_path override.
@@ -253,24 +248,6 @@ void MPPILocomotion::actuate(const RobotState& state, double ctrl[NUM_JOINTS])
 // Cost function
 // ============================================================================
 
-// mj_step() integrates qpos/qvel but leaves every derived quantity (geom_xpos,
-// subtree_com, cvel, qfrc_bias, ...) at the PRE-step state. Recompute what the
-// gait term reads for the new state — otherwise it would score the previous
-// step while the base, orientation and joint terms (read straight from
-// qpos/qvel) score this one:
-//   mj_kinematics + mj_comPos   geom_xpos, subtree_com (foot points, Jacobians)
-//   mj_comVel                   cvel
-//   mj_rne without acceleration qfrc_bias, gravity + Coriolis; needs
-//                               mj_comPos and mj_comVel first
-// The next mj_step recomputes all of these anyway, so the dynamics are unaffected.
-void MPPILocomotion::refresh_derived(mjData* d) const
-{
-    mj_kinematics(model_, d);
-    mj_comPos(model_, d);
-    mj_comVel(model_, d);
-    mj_rne(model_, d, 0, d->qfrc_bias);
-}
-
 // The free joint's position (the trunk origin, world frame) and linear
 // velocity, rotated from world into body axes, as MPPILocomotionPD::base_state()
 // (pd/control/mppi_locomotion_pd.cpp). The rotation comes from qpos[3:7], so it
@@ -316,33 +293,13 @@ CostTerms MPPILocomotion::step_cost(mjData* d, int t, const double activation[NU
     }
 
     if (cost_type_ == CostType::Activation)
-        activation_cost(d, &c.gait_ref[t * NUM_MUSCLES], &c.gait_forces[t * NUM_FOOT_FORCES], cost);
+        cost.activation = activation_gait_cost(model_, d, feet_, act_qpos_adr_, act_qvel_adr_, muscle_,
+                                               w.activation_weights, &c.gait_ref[t * NUM_MUSCLES],
+                                               &c.gait_forces[t * NUM_FOOT_FORCES]);
     else
         joint_cost(d, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS], activation, cost);
 
     return cost;
-}
-
-void MPPILocomotion::activation_cost(mjData* d, const double gait_ref[NUM_MUSCLES],
-                                     const double gait_forces[NUM_FOOT_FORCES], CostTerms& cost) const
-{
-    refresh_derived(d);
-
-    // The torque the rollout's state needs to carry the reference's planned
-    // stance load, as the activation gait was generated (stance_load.h).
-    double tau[NUM_JOINTS];
-    loaded_joint_torques(model_, d, feet_, act_qvel_adr_, gait_forces, tau);
-
-    for (int j = 0; j < NUM_JOINTS; ++j) {
-        if (cost_.activation_weights[j] == 0.0) continue;
-        const double q_j   = d->qpos[act_qpos_adr_[j]];
-        const double dq_j  = d->qvel[act_qvel_adr_[j]];
-        double a1_imp, a2_imp;
-        hill_invert_torque(q_j, dq_j, tau[j], j, muscle_, muscle_.stiffness, a1_imp, a2_imp);
-        const double e1 = a1_imp - gait_ref[2 * j];
-        const double e2 = a2_imp - gait_ref[2 * j + 1];
-        cost.activation += cost_.activation_weights[j] * (e1*e1 + e2*e2);
-    }
 }
 
 // PD's gait terms (MPPILocomotionPD::step_cost(), pd/control/mppi_locomotion_pd.cpp),

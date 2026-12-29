@@ -1,10 +1,10 @@
 #pragma once
 
-// Activation gait generation for the muscle variant.
+// Activation gait generation, for the activation cost (activation_cost.h).
 //
 // An activation gait is the muscle-space version of a joint-space gait table:
 // for every phase column of the table (joint positions + velocities,
-// gait_gen/gaits/<label>.tsv, see gait_table_path() in common/gait.h), each
+// gait_gen/gaits/<label>.tsv, see gait_table_path() in gait.h), each
 // joint's activation pair is the point on its torque-balance line at
 // MuscleParams::stiffness that produces the joint's loaded torque: gravity +
 // Coriolis less the planned stance forces (gait_forces_path(), stance_load.h),
@@ -24,7 +24,7 @@
 
 #include <string>
 
-#include "../utils/tasks.h"
+#include "muscle_params.h"
 
 // Repo-relative path of the generated activation gait for a gait label, e.g.
 // "walk" -> gait_gen/activation_gaits/walk.tsv.

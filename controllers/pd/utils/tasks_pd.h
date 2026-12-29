@@ -9,7 +9,7 @@
 inline const std::string kDefaultTasksPdYaml = repo_path("controllers/pd/utils/tasks_pd.yaml");
 
 // Direct joint-space PD gains — replaces MuscleParams in the muscle-actuated
-// variant (see muscle/control/muscle.h / muscle/utils/tasks.h). tau[j] = kp[j]*(q_des[j]-q[j])
+// variant (see common/muscle.h / common/muscle_params.h). tau[j] = kp[j]*(q_des[j]-q[j])
 // - kd[j]*dq[j], matching RTWholeBodyMPPI's actuator-level PD law.
 struct PDParams {
     double kp[NUM_JOINTS] = {};

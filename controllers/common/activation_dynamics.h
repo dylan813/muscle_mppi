@@ -3,7 +3,7 @@
 #include <cmath>
 
 // First-order activation dynamics, shared by both variants: the muscle variant
-// filters its activations with it (hill_compute_torques, muscle/control/muscle.h)
+// filters its activations with it (hill_compute_torques, common/muscle.h)
 // and the PD variant its joint targets (MPPILocomotionPD, when the task has an
 // `activation_dynamics:` block). Kept free of either variant's TaskConfig so
 // both can include it.

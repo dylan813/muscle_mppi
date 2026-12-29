@@ -1,5 +1,5 @@
 """
-Importable gait generation — mirrors controllers/muscle/control/activation_gait.cpp
+Importable gait generation — mirrors controllers/common/activation_gait.cpp
 but accepts muscle params directly instead of reading from tasks.yaml.
 
 Used by the CMA-ES optimizer to generate each candidate's activation gaits into
@@ -154,7 +154,7 @@ def generate_gait(label, output_path, muscle_params, stiffness=0.75):
 
     def get_loaded_torques(q_joints, dq_joints, foot_forces):
         """qfrc_bias − Σ J_footᵀ F_foot, as loaded_joint_torques() in
-        controllers/muscle/control/stance_load.h; body still and level."""
+        controllers/common/stance_load.h; body still and level."""
         mujoco.mj_resetData(model, data)
         for i in range(NUM_JOINTS):
             data.qpos[_qa_adr[i]]  = q_joints[i]

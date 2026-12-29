@@ -1,10 +1,15 @@
 #pragma once
 
 #include <string>
+#include <variant>
 
 #include "base_mppi_pd.h"
 #include "gait_scheduler_pd.h"
+#include "../../common/cost_type.h"
+#include "../../common/gait_scheduler.h"
 #include "../../common/motor.h"
+#include "../../common/muscle_params.h"
+#include "../../common/stance_load.h"
 
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
@@ -22,21 +27,28 @@ struct CostWeights {
 
     // Per-joint weights. YAML keys drop the _weights suffix;
     // gait_ref_weights' key is joint, control_effort_weights' key is torque.
+
+    // CostType::Activation
+    double activation_weights[NUM_JOINTS]    = {};  // per-joint activation tracking (common/activation_cost.h)
+
+    // CostType::Joint
     double gait_ref_weights[NUM_JOINTS]      = {};  // per-joint gait joint-angle tracking (Q_diag[7:19])
     double joint_vel_weights[NUM_JOINTS]     = {};  // per-joint gait joint-velocity tracking (Q_diag[25:37])
     double control_effort_weights[NUM_JOINTS] = {}; // per-joint penalty on the PD-implied torque (R_diag)
 };
 
 // MPPI's cost split by term, each summed over the horizon: the PD mirror of
-// muscle/control/mppi_locomotion.h's CostTerms, with PD's own terms.
+// muscle/control/mppi_locomotion.h's CostTerms, with PD's own terms. The other
+// cost type's terms stay 0.
 struct CostTermsPD {
-    double pos       = 0.0;   // pos_x, pos_y, pos_z
-    double orient    = 0.0;   // orientation
-    double vel       = 0.0;   // vel_x, vel_y, vel_z
-    double ang_vel   = 0.0;   // ang_vel
-    double gait      = 0.0;   // gait_ref_weights (joint angles)
-    double joint_vel = 0.0;   // joint_vel_weights
-    double effort    = 0.0;   // control_effort_weights
+    double pos        = 0.0;   // pos_x, pos_y, pos_z
+    double orient     = 0.0;   // orientation
+    double vel        = 0.0;   // vel_x, vel_y, vel_z
+    double ang_vel    = 0.0;   // ang_vel
+    double activation = 0.0;   // activation_weights
+    double gait       = 0.0;   // gait_ref_weights (joint angles)
+    double joint_vel  = 0.0;   // joint_vel_weights
+    double effort     = 0.0;   // control_effort_weights
 };
 
 // One rollout's cost: total is MPPI's (1e6 when the sum isn't finite; valid is
@@ -52,10 +64,17 @@ struct RolloutCostPD {
 // filtered targets it starts from, and what step_cost() compares against.
 // update() fills one per solve and rolls every sample out from it
 // (solve_context()); score_plans() rolls plans out from any. The PD mirror of
-// muscle/control/mppi_locomotion.h's RolloutContext.
+// muscle/control/mppi_locomotion.h's RolloutContext. The gait references are
+// the cost type's: the other type's stay empty.
 struct RolloutContextPD {
     RobotState          state;
     double              q_filt[NUM_JOINTS] = {};   // filtered joint targets (real_q_filt_ at the solve)
+
+    // CostType::Activation
+    std::vector<double> gait_ref;                  // horizon × NUM_MUSCLES; zeros without an active gait
+    std::vector<double> gait_forces;               // horizon × NUM_FOOT_FORCES: gait_ref's planned stance forces
+
+    // CostType::Joint
     std::vector<double> gait_ref_q;                // horizon × NUM_JOINTS; zeros without an active gait
     std::vector<double> gait_ref_dq;               // horizon × NUM_JOINTS; zeros without an active gait
 
@@ -82,8 +101,11 @@ struct RolloutContextPD {
 //   [t * NUM_JOINTS + j] = q_des[t][j]
 class MPPILocomotionPD : public BaseMPPIPD {
 public:
-    explicit MPPILocomotionPD(const std::string& task_name,
-                              const std::string& yaml_path = kDefaultTasksPdYaml);
+    // Weights from the task's cost block for cost_type (cost_activation or
+    // cost_joint); throws if the task has none. Loads only the gaits that cost tracks.
+    MPPILocomotionPD(const std::string& task_name, const std::string& yaml_path, CostType cost_type);
+
+    CostType cost_type() const { return cost_type_; }
 
     // Run one MPPI solve. Step 0 of the chosen plan becomes the joint target
     // actuate() holds until the next update().
@@ -101,14 +123,20 @@ public:
     // Call once per control tick, before update(). Advances through the task's
     // phases (see PhaseSequencer::advance() in common/gait.h).
     void advance_phase(const RobotState& state) {
-        if (phases_.advance(state)) apply_phase_noise();
+        if (std::visit([&state](auto& p) { return p.advance(state); }, phases_)) apply_phase_noise();
     }
 
-    void set_command(const MotionCommand& cmd) { phases_.set_command(cmd); }
-    const MotionCommand& command() const { return phases_.command(); }
+    void set_command(const MotionCommand& cmd) {
+        std::visit([&cmd](auto& p) { p.set_command(cmd); }, phases_);
+    }
+    const MotionCommand& command() const {
+        return std::visit([](const auto& p) -> const MotionCommand& { return p.command(); }, phases_);
+    }
 
     // True once the final phase's dwell gate has passed (see advance_phase()).
-    bool task_success() const { return phases_.task_success(); }
+    bool task_success() const {
+        return std::visit([](const auto& p) { return p.task_success(); }, phases_);
+    }
 
     const PDParams&    pd_params() const { return pd_; }
     const TaskConfig&  task_ref()  const { return task_; }
@@ -151,14 +179,18 @@ private:
     // summed over the horizon.
     RolloutCostPD rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c);
 
-    // q_des[NUM_JOINTS]: this step's commanded joint targets (the raw MPPI
+    // Fill solve_'s gait references for this cost type: the active gait over
+    // the horizon from its current column; zeros without one.
+    void fill_gait_refs();
+
+    // Cost of d's state against c, and step t of c's gait references (the cost
+    // type's). q_des[NUM_JOINTS]: this step's commanded joint targets (the raw MPPI
     // action), used for RTWholeBodyMPPI's u_error control-effort term — which
     // recomputes the PD expression with its own cost-shaping gains rather than
     // reusing the actuator's applied torque. See step_cost()'s definition.
     // c: the goal, command and orientation target the step is scored against.
     // Returns the step's cost; adds each of its terms to terms.
-    double step_cost(mjData* d, const double gait_ref_q[NUM_JOINTS],
-                     const double gait_ref_dq[NUM_JOINTS], const double q_des[NUM_JOINTS],
+    double step_cost(mjData* d, int t, const double q_des[NUM_JOINTS],
                      const RolloutContextPD& c, CostTermsPD& terms) const;
 
     // Trunk-origin position (world frame) and trunk linear velocity
@@ -171,10 +203,20 @@ private:
     void apply_phase_noise();
 
     PDParams       pd_;
+    CostType       cost_type_;
     CostWeights    cost_;
 
-    // Phase sequence, gaits and current command.
-    PhaseSequencer<GaitSchedulerPD> phases_;
+    // CostType::Activation: the muscles whose activations it compares, and the
+    // foot geoms the gait's planned stance forces act at.
+    MuscleParams   muscle_;
+    FootGeoms      feet_;
+
+    // Phase sequence, gaits and current command, with the gaits cost_type_
+    // tracks: ActivationPhases for CostType::Activation, JointPhases for
+    // CostType::Joint. The constructor builds that one.
+    using ActivationPhases = PhaseSequencer<GaitScheduler>;
+    using JointPhases      = PhaseSequencer<GaitSchedulerPD>;
+    std::variant<ActivationPhases, JointPhases> phases_;
 
     // task_.noise_sigma as loaded from YAML, snapshotted before any phase
     // override, so "no override" always restores the true baseline rather than

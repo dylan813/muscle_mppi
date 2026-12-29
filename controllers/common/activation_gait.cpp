@@ -14,8 +14,8 @@
 
 #include "muscle.h"
 #include "stance_load.h"            // loaded_joint_torques()
-#include "../../common/gait.h"      // gait_table_path(), gait_forces_path()
-#include "../../common/harness.h"   // joint_addresses()
+#include "gait.h"                   // gait_table_path(), gait_forces_path()
+#include "harness.h"                // joint_addresses()
 
 // Bump when the generation algorithm changes, so existing files regenerate.
 // 2: the torque carries the planned stance forces (was the suspended bias alone).

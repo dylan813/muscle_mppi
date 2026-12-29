@@ -6,15 +6,19 @@
 // worrying about latency.
 //
 // Run from any directory (e.g. controllers/build/):
-//   ./pd_sync_sim_controller [task] [yaml] [output.csv] [--name <run>] [--save <name>] [--no-gif]
-//                 [--contexts <prefix>] [--samples <prefix>]
-//   ./pd_sync_sim_controller walk_rough --name rough_test1   # -> analysis/data/pd_sync_sim/rough_test1.csv/_qpos.csv/.gif
+//   ./pd_sync_sim_controller [task] [yaml] [output.csv] --cost <activation|joint> [--name <run>] [--save <name>]
+//                 [--no-gif] [--contexts <prefix>] [--samples <prefix>]
+//   ./pd_sync_sim_controller walk_rough --cost joint --name rough_test1   # -> analysis/data/pd_sync_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/pd/utils/tasks_pd.yaml and write to
 // analysis/data/pd_sync_sim/pd_sync_sim.csv (a dedicated output directory,
 // mirroring analysis/data/sync_sim/ for the muscle-actuated sync_sim_controller binary,
 // created on first run if missing), both resolved against the repo root
 // (common/task_config.h). An explicit [yaml] or [output.csv] is relative to the
 // current directory, as usual.
+//
+// --cost (required) picks the cost MPPI plans with, and the task's
+// cost_activation or cost_joint block it is weighted by (CostType in
+// common/cost_type.h).
 //
 // --save copies this run's CSVs, once it finishes, into
 // analysis/log/trials/<name>/trial_NNN/ — one directory per run, so
@@ -30,7 +34,8 @@
 // so pd_cost_metrics can roll plans out from a row exactly as that update()
 // did. Created, with any missing folders, when the first row is logged; the
 // prefix's old files are deleted first, at startup. <prefix> is relative to
-// the current directory, like [output.csv].
+// the current directory, like [output.csv]. Needs --cost joint: the files hold
+// that cost's gait references only.
 //
 // --samples <prefix> also writes, one row per CSV row, the samples that row's
 // update() drew and their costs (common/sample_files.h), to check the scorer
@@ -68,6 +73,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -78,11 +84,11 @@
 #include "../common/harness.h"
 #include "../common/sample_files.h"
 
-// Moves argv into rest, except `<flag> <prefix>` (or `<flag>=<prefix>`), which
-// goes to prefix, so run_sim() never sees it. Returns false if the prefix is
-// missing. (As ../muscle/sync_sim_controller.cpp.)
-static bool take_prefix_arg(int argc, char** argv, const std::string& flag, std::vector<char*>& rest,
-                            std::string& prefix)
+// Moves argv into rest, except `<flag> <value>` (or `<flag>=<value>`), which
+// goes to value, so run_sim() never sees it. Returns false if the value is
+// missing; `what` names it in the message. (As ../muscle/sync_sim_controller.cpp.)
+static bool take_flag_arg(int argc, char** argv, const std::string& flag, const char* what,
+                          std::vector<char*>& rest, std::string& value)
 {
     for (int i = 0; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -93,9 +99,9 @@ static bool take_prefix_arg(int argc, char** argv, const std::string& flag, std:
             continue;
         }
 
-        prefix = joined ? arg.substr(flag.size() + 1) : (i + 1 < argc ? argv[++i] : "");
-        if (prefix.empty()) {
-            fprintf(stderr, "%s needs a file prefix\n", flag.c_str());
+        value = joined ? arg.substr(flag.size() + 1) : (i + 1 < argc ? argv[++i] : "");
+        if (value.empty()) {
+            fprintf(stderr, "%s needs %s\n", flag.c_str(), what);
             return false;
         }
     }
@@ -133,20 +139,34 @@ static void create_folders(const std::string& prefix)
 
 int main(int argc, char** argv)
 {
-    std::vector<char*> without_contexts, args;
-    std::string contexts_prefix, samples_prefix;
-    if (!take_prefix_arg(argc, argv, "--contexts", without_contexts, contexts_prefix)) return 1;
-    if (!take_prefix_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
-                         args, samples_prefix))
+    std::vector<char*> without_cost, without_contexts, args;
+    std::string cost_name, contexts_prefix, samples_prefix;
+    if (!take_flag_arg(argc, argv, "--cost", "activation or joint", without_cost, cost_name)) return 1;
+    if (!take_flag_arg(static_cast<int>(without_cost.size()), without_cost.data(), "--contexts", "a file prefix",
+                       without_contexts, contexts_prefix))
         return 1;
+    if (!take_flag_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
+                       "a file prefix", args, samples_prefix))
+        return 1;
+
+    const std::optional<CostType> cost = parse_cost_type(cost_name);
+    if (!cost) {
+        fprintf(stderr, "--cost activation|joint is required (got '%s')\n", cost_name.c_str());
+        return 1;
+    }
+    if (!contexts_prefix.empty() && *cost != CostType::Joint) {
+        fprintf(stderr, "--contexts needs --cost joint: the files hold that cost's gait references only\n");
+        return 1;
+    }
+
     std::unique_ptr<ContextWriterPD> contexts;
     std::unique_ptr<SampleWriter>    samples;
     if (!contexts_prefix.empty()) remove_files(contexts_prefix, context_file_suffixes());
     if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
     SimSpec<MPPILocomotionPD> spec;
-    spec.build = [](const std::string& task, const std::string& yaml) {
-        return std::make_unique<MPPILocomotionPD>(task, yaml);
+    spec.build = [cost_type = *cost](const std::string& task, const std::string& yaml) {
+        return std::make_unique<MPPILocomotionPD>(task, yaml, cost_type);
     };
 
     if (!samples_prefix.empty()) {

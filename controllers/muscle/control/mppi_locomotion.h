@@ -2,34 +2,17 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "base_mppi.h"
-#include "gait_scheduler.h"
-#include "muscle.h"
 #include "observation.h"
+#include "../../common/cost_type.h"
+#include "../../common/gait_scheduler.h"
 #include "../../common/motor.h"
-
-// Which cost MPPI plans with, picked per run (--cost) and read from the task's
-// cost_activation or cost_joint block. Both score the base the same way; they
-// differ in how they track the gait:
-//   Activation  activation error against the activation gait
-//               (gait_gen/activation_gaits/<label>.tsv, activation_gait.h)
-//   Joint       PD's terms (pd/control/mppi_locomotion_pd.cpp): joint angle
-//               and velocity error against the joint table
-//               (gait_gen/gaits/<label>.tsv), and the Hill torque
-enum class CostType { Activation, Joint };
-
-// The --cost value naming a cost type ("activation", "joint"); nullopt for any other.
-inline std::optional<CostType> parse_cost_type(const std::string& name)
-{
-    if (name == "activation") return CostType::Activation;
-    if (name == "joint")      return CostType::Joint;
-    return std::nullopt;
-}
+#include "../../common/muscle.h"
+#include "../../common/stance_load.h"
 
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
@@ -311,17 +294,11 @@ private:
     // which the joint cost's torque term reads. Call after mj_step() or set_mj_state().
     CostTerms step_cost(mjData* d, int t, const double activation[NUM_MUSCLES], const RolloutContext& c) const;
 
-    // step_cost()'s gait terms. Activation: activation error against
-    // gait_ref, at the loaded torque of its planned stance forces gait_forces.
-    // Joint: joint angle and velocity error against gait_ref_q and
-    // gait_ref_dq, and the Hill torque at d's state and activation.
-    void activation_cost(mjData* d, const double gait_ref[NUM_MUSCLES],
-                         const double gait_forces[NUM_FOOT_FORCES], CostTerms& cost) const;
+    // step_cost()'s gait terms for the joint cost (the activation cost's:
+    // common/activation_cost.h): joint angle and velocity error against
+    // gait_ref_q and gait_ref_dq, and the Hill torque at d's state and activation.
     void joint_cost(const mjData* d, const double gait_ref_q[NUM_JOINTS], const double gait_ref_dq[NUM_JOINTS],
                     const double activation[NUM_MUSCLES], CostTerms& cost) const;
-
-    // Recompute what step_cost() reads for d's qpos/qvel (see definition).
-    void refresh_derived(mjData* d) const;
 
     // Trunk-origin position (world frame) and trunk linear velocity (body-frame
     // axes), straight from the free joint: what mocap measures on the robot.

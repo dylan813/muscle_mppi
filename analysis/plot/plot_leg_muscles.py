@@ -12,7 +12,7 @@ with the actuator ctrlrange drawn as a dashed reference wherever a trace exceeds
 --leg to restrict the figure to a single leg's 3 joints, --no-pd to drop the overlay.
 
 Neither sim logs torque, so both traces are reconstructed:
-  muscle — re-runs the Hill model of controllers/muscle/control/muscle.h on the logged
+  muscle — re-runs the Hill model of controllers/common/muscle.h on the logged
            (q, dq, act) and sums the agonist and antagonist contributions
   PD     — kp*(q_des - q) - kd*dq from the logged (q, dq, q_des), matching
            controllers/pd/control/base_mppi_pd.h::unitree_pd_torque
@@ -65,7 +65,7 @@ C_PD     = "#d1620a"
 EPS = 1e-6
 
 
-# ── Hill model (vectorized port of controllers/muscle/control/muscle.h) ──────
+# ── Hill model (vectorized port of controllers/common/muscle.h) ──────
 
 def active_force_length(length, A, mid, B):
     """MuJoCo's piecewise-quadratic force-length bump: 1.0 at mid, 0 outside [A, B]."""

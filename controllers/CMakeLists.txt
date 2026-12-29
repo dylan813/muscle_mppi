@@ -32,7 +32,8 @@ add_executable(controller
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
-    muscle/control/activation_gait.cpp
+    common/activation_gait.cpp
+    common/muscle_params.cpp
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
@@ -44,7 +45,8 @@ add_executable(sync_sim_controller
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
-    muscle/control/activation_gait.cpp
+    common/activation_gait.cpp
+    common/muscle_params.cpp
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
@@ -56,7 +58,8 @@ add_executable(cost_metrics
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
     muscle/control/flow_policy.cpp
-    muscle/control/activation_gait.cpp
+    common/activation_gait.cpp
+    common/muscle_params.cpp
     muscle/utils/tasks.cpp
     common/task_config.cpp
 )
@@ -68,6 +71,8 @@ add_executable(pd_sync_sim_controller
     pd/pd_sync_sim_controller.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
+    common/activation_gait.cpp
+    common/muscle_params.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )
@@ -78,6 +83,8 @@ add_executable(pd_cost_metrics
     pd/pd_cost_metrics.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
+    common/activation_gait.cpp
+    common/muscle_params.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )

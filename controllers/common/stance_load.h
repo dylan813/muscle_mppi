@@ -13,15 +13,15 @@
 //
 // Used for both sides of the gait-tracking cost: the activation gait
 // (activation_gait.cpp, at the table's state) and each rollout's state
-// (mppi_locomotion.cpp), so both invert the same planned load.
+// (activation_cost.h), so both invert the same planned load.
 
 #include <stdexcept>
 #include <string>
 
 #include <mujoco/mujoco.h>
 
-#include "../../common/log.h"           // FootGeoms, find_foot_geoms()
-#include "../../common/task_config.h"   // NUM_JOINTS
+#include "log.h"           // FootGeoms, find_foot_geoms()
+#include "task_config.h"   // NUM_JOINTS
 
 // Values per row of a forces file (FR, FL, RR, RL × x, y, z), and per column.
 constexpr int NUM_FOOT_FORCES = 12;
@@ -41,7 +41,7 @@ inline FootGeoms require_foot_geoms(const mjModel* m)
 
 // tau[j] for each actuated joint j (qv: its dof address). d must hold
 // positions and qfrc_bias for its state (mj_forward, or refresh_derived() in
-// mppi_locomotion.cpp). The Jacobian lives on d's stack.
+// activation_cost.h). The Jacobian lives on d's stack.
 inline void loaded_joint_torques(const mjModel* m, mjData* d, const FootGeoms& feet,
                                  const int qv[NUM_JOINTS], const double forces[NUM_FOOT_FORCES],
                                  double tau[NUM_JOINTS])

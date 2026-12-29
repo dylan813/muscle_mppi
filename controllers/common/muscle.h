@@ -2,8 +2,8 @@
 
 #include <cmath>
 #include <algorithm>
-#include "../utils/tasks.h"
-#include "../../common/activation_dynamics.h"
+#include "activation_dynamics.h"
+#include "muscle_params.h"
 
 // Antagonistic Hill muscle model
 // Each joint j is driven by two virtual muscles: agonist (2*j) and antagonist (2*j+1).

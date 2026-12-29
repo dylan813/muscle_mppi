@@ -30,7 +30,18 @@ default_pd_quad: &default_pd_quad
 # written by gait_gen/generate.py — or set gait_path directly to an explicit
 # TSV, which overrides desired_gait.
 #
-# noise_sigma and every cost.* weight below were verified against
+# Every task has two cost blocks, one per cost type, picked per run with --cost
+# (CostType in controllers/common/cost_type.h). Both take the base weights
+# pos_x/y/z, orientation, vel_x/y/z and ang_vel.
+#   cost_activation   activation: activation error against the activation gait,
+#                     the muscle variant's own cost and weights. It scores the
+#                     rollout's state, not PD's torque (common/activation_cost.h).
+#                     muscle_yaml: the task file whose task of the same name has
+#                     the muscle parameters.
+#   cost_joint        joint (angle) and joint_vel (velocity) against the joint
+#                     table, and torque: the PD torque
+#
+# noise_sigma and every cost_joint weight below were verified against
 # RTWholeBodyMPPI's own mppi_gait_config_walk.yml and match it exactly:
 # noise_sigma [0.06,0.1,0.1]x4, and Q_diag -> pos_x/y/z 300/300/500,
 # orientation 400000, vel_x/y/z 1/1e-4/1e-4, ang_vel 1e-4,
@@ -89,7 +100,19 @@ walk:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
+    pos_x:         300.0      # L1 x-position error to goal_pos[0]
+    pos_y:         300.0      # L1 y-position error to goal_pos[1]
+    pos_z:         500.0      # L1 height error to goal_pos[2]
+    orientation:   400000.0   # (1 - |q . q_goal|)^2 distance from the goal-facing orientation
+    vel_x:         1.0        # forward velocity tracking
+    vel_y:         0.0001     # lateral velocity tracking
+    vel_z:         0.0001     # vertical velocity tracking
+    ang_vel:       0.0001     # body angular velocity damping (x, y, z)
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    muscle_yaml:   "controllers/muscle/utils/tasks.yaml"
+
+  cost_joint:
     pos_x:         300.0      # L1 x-position error to goal_pos[0]
     pos_y:         300.0      # L1 y-position error to goal_pos[1]
     pos_z:         500.0      # L1 height error to goal_pos[2]
@@ -149,7 +172,19 @@ walk_rough:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    muscle_yaml:   "controllers/muscle/utils/tasks.yaml"
+
+  cost_joint:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         500.0
@@ -189,7 +224,19 @@ guinea_fowl:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
+    pos_x:         300.0
+    pos_y:         300.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    muscle_yaml:   "controllers/muscle/utils/tasks.yaml"
+
+  cost_joint:
     pos_x:         300.0
     pos_y:         300.0
     pos_z:         500.0
@@ -244,7 +291,19 @@ push_recovery:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
+    pos_x:         0.0
+    pos_y:         0.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    muscle_yaml:   "controllers/muscle/utils/tasks.yaml"
+
+  cost_joint:
     pos_x:         0.0
     pos_y:         0.0
     pos_z:         500.0
@@ -293,7 +352,19 @@ push_down_recovery:
   sample_type:   "cubic"
   n_knots:       4
 
-  cost:
+  cost_activation:
+    pos_x:         0.0
+    pos_y:         0.0
+    pos_z:         500.0
+    orientation:   400000.0
+    vel_x:         1.0
+    vel_y:         0.0001
+    vel_z:         0.0001
+    ang_vel:       0.0001
+    activation:    [800, 800, 800,  800, 800, 800,  800, 800, 800,  800, 800, 800]
+    muscle_yaml:   "controllers/muscle/utils/tasks.yaml"
+
+  cost_joint:
     pos_x:         0.0
     pos_y:         0.0
     pos_z:         500.0
