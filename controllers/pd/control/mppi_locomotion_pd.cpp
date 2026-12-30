@@ -410,28 +410,40 @@ static double lowest(const std::vector<double>& costs, int begin, int end)
 // Main solve
 // ============================================================================
 
-void MPPILocomotionPD::fill_gait_refs()
+// Phase `phase`'s gait, after checking it has column `column`.
+template <class Gait>
+static const Gait& gait_at(const PhaseSequencer<Gait>& phases, int phase, int column)
+{
+    const Gait& gait = phases.gait(phase);
+    if (column >= gait.n_phases())
+        throw std::runtime_error("fill_gait_refs: column " + std::to_string(column) + " is past the "
+                                 + std::to_string(gait.n_phases()) + " columns of phase "
+                                 + std::to_string(phase) + "'s gait");
+    return gait;
+}
+
+void MPPILocomotionPD::fill_gait_refs(RolloutContextPD& c) const
 {
     const int horizon = task_.horizon;
 
     if (cost_type_ == CostType::Activation) {
-        solve_.gait_ref.assign(horizon * NUM_MUSCLES, 0.0);
-        solve_.gait_forces.assign(horizon * NUM_FOOT_FORCES, 0.0);
-        const GaitScheduler* gait = std::get<ActivationPhases>(phases_).active_gait();
-        if (!gait) return;
+        c.gait_ref.assign(horizon * NUM_MUSCLES, 0.0);
+        c.gait_forces.assign(horizon * NUM_FOOT_FORCES, 0.0);
+        if (c.column < 0) return;
+        const GaitScheduler& gait = gait_at(std::get<ActivationPhases>(phases_), c.phase, c.column);
         for (int t = 0; t < horizon; ++t) {
-            gait->get_phase(gait->column(), t, &solve_.gait_ref[t * NUM_MUSCLES]);
-            gait->get_forces(gait->column(), t, &solve_.gait_forces[t * NUM_FOOT_FORCES]);
+            gait.get_phase(c.column, t, &c.gait_ref[t * NUM_MUSCLES]);
+            gait.get_forces(c.column, t, &c.gait_forces[t * NUM_FOOT_FORCES]);
         }
         return;
     }
 
-    solve_.gait_ref_q.assign(horizon * NUM_JOINTS, 0.0);
-    solve_.gait_ref_dq.assign(horizon * NUM_JOINTS, 0.0);
-    const JointGaitScheduler* gait = std::get<JointPhases>(phases_).active_gait();
-    if (!gait) return;
+    c.gait_ref_q.assign(horizon * NUM_JOINTS, 0.0);
+    c.gait_ref_dq.assign(horizon * NUM_JOINTS, 0.0);
+    if (c.column < 0) return;
+    const JointGaitScheduler& gait = gait_at(std::get<JointPhases>(phases_), c.phase, c.column);
     for (int t = 0; t < horizon; ++t)
-        gait->get_phase(gait->column(), t, &solve_.gait_ref_q[t * NUM_JOINTS], &solve_.gait_ref_dq[t * NUM_JOINTS]);
+        gait.get_phase(c.column, t, &c.gait_ref_q[t * NUM_JOINTS], &c.gait_ref_dq[t * NUM_JOINTS]);
 }
 
 void MPPILocomotionPD::update(const RobotState& state)
@@ -446,7 +458,9 @@ void MPPILocomotionPD::update(const RobotState& state)
     // common/control_utils.h).
     solve_.state = state;
     std::memcpy(solve_.q_filt, real_q_filt_, NUM_JOINTS * sizeof(double));
-    fill_gait_refs();
+    solve_.column = std::visit([](const auto& p) { return p.active_gait() ? p.active_gait()->column() : -1; }, phases_);
+    solve_.phase  = solve_.column < 0 ? -1 : std::visit([](const auto& p) { return p.phase_index(); }, phases_);
+    fill_gait_refs(solve_);
     const bool dwelling = std::visit([](const auto& p) { return p.dwelling(); }, phases_);
     goal_facing_quat(command().goal_pos, state.pos, dwelling, solve_.goal_quat);
     solve_.command = command();

@@ -6,12 +6,14 @@
 // (ContextReaderPD) and rolls plans out from them exactly as those solves'
 // update() did. The PD mirror of muscle/control/context_files.h.
 //
-//   <prefix>_state.npy        (N, 37)                   RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12
-//   <prefix>_q_filt.npy       (N, NUM_JOINTS)           filtered joint targets
-//   <prefix>_gait_ref_q.npy   (N, horizon, NUM_JOINTS)  gait joint-position reference per horizon step
-//   <prefix>_gait_ref_dq.npy  (N, horizon, NUM_JOINTS)  gait joint-velocity reference per horizon step
-//   <prefix>_goal.npy         (N, 9)                    goal_quat 4, command goal_pos 3, vx, vy
-//   <prefix>_plan.npy         (N, horizon, NUM_JOINTS)  the plan update() chose
+//   <prefix>_state.npy      (N, 37)                   RobotState: pos 3, quat 4, vel 3, gyro 3, q 12, dq 12
+//   <prefix>_q_filt.npy     (N, NUM_JOINTS)           filtered joint targets
+//   <prefix>_goal.npy       (N, 9)                    goal_quat 4, command goal_pos 3, vx, vy
+//   <prefix>_plan.npy       (N, horizon, NUM_JOINTS)  the plan update() chose
+//   <prefix>_gait_step.npy  (N, 2)                    phase, column: where the gait references start
+//
+// The files don't depend on the cost type: the reader's controller rebuilds
+// its own cost type's gait references from the gait step (fill_gait_refs()).
 
 #include <algorithm>
 #include <stdexcept>
@@ -27,8 +29,7 @@ constexpr int kContextGoalSize  = 4 + 3 + 2;
 inline const std::vector<std::string>& context_file_suffixes()
 {
     static const std::vector<std::string> suffixes = {
-        "_state.npy", "_q_filt.npy", "_gait_ref_q.npy", "_gait_ref_dq.npy", "_goal.npy",
-        "_plan.npy"};
+        "_state.npy", "_q_filt.npy", "_goal.npy", "_plan.npy", "_gait_step.npy"};
     return suffixes;
 }
 
@@ -37,10 +38,9 @@ public:
     ContextWriterPD(const std::string& prefix, int horizon)
         : state_(prefix + "_state.npy", {kContextStateSize}, NpyDtype::Float64),
           q_filt_(prefix + "_q_filt.npy", {NUM_JOINTS}, NpyDtype::Float64),
-          gait_ref_q_(prefix + "_gait_ref_q.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64),
-          gait_ref_dq_(prefix + "_gait_ref_dq.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64),
           goal_(prefix + "_goal.npy", {kContextGoalSize}, NpyDtype::Float64),
-          plan_(prefix + "_plan.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64) {}
+          plan_(prefix + "_plan.npy", {horizon, NUM_JOINTS}, NpyDtype::Float64),
+          gait_step_(prefix + "_gait_step.npy", {2}, NpyDtype::Float64) {}
 
     void append(const RolloutContextPD& c, const std::vector<double>& plan)
     {
@@ -59,32 +59,33 @@ public:
         goal.push_back(c.command.vx);
         goal.push_back(c.command.vy);
 
+        const double gait_step[2] = {static_cast<double>(c.phase), static_cast<double>(c.column)};
+
         state_.append(state.data());
         q_filt_.append(c.q_filt);
-        gait_ref_q_.append(c.gait_ref_q.data());
-        gait_ref_dq_.append(c.gait_ref_dq.data());
         goal_.append(goal.data());
         plan_.append(plan.data());
+        gait_step_.append(gait_step);
     }
 
 private:
-    NpyWriter state_, q_filt_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
+    NpyWriter state_, q_filt_, goal_, plan_, gait_step_;
 };
 
-// The files at prefix, loaded once; read() gives any row's context and the
-// plan it chose. The constructor throws if a file is missing, or its shape
-// doesn't match horizon or the other files' row count.
+// The files at prefix, loaded once; read() gives any row's context (gait
+// references empty: fill_gait_refs() builds them) and the plan it chose. The
+// constructor throws if a file is missing, or its shape doesn't match horizon
+// or the other files' row count.
 class ContextReaderPD {
 public:
     ContextReaderPD(const std::string& prefix, int horizon)
         : state_(load(prefix, "_state.npy", {kContextStateSize})),
           q_filt_(load(prefix, "_q_filt.npy", {NUM_JOINTS})),
-          gait_ref_q_(load(prefix, "_gait_ref_q.npy", {horizon, NUM_JOINTS})),
-          gait_ref_dq_(load(prefix, "_gait_ref_dq.npy", {horizon, NUM_JOINTS})),
           goal_(load(prefix, "_goal.npy", {kContextGoalSize})),
-          plan_(load(prefix, "_plan.npy", {horizon, NUM_JOINTS}))
+          plan_(load(prefix, "_plan.npy", {horizon, NUM_JOINTS})),
+          gait_step_(load(prefix, "_gait_step.npy", {2}))
     {
-        for (const NpyArray* a : {&q_filt_, &gait_ref_q_, &gait_ref_dq_, &goal_, &plan_})
+        for (const NpyArray* a : {&q_filt_, &goal_, &plan_, &gait_step_})
             if (a->shape[0] != rows())
                 throw std::runtime_error("ContextReaderPD: the files at " + prefix + " hold different row counts");
     }
@@ -114,7 +115,7 @@ private:
         return a.values.data() + static_cast<size_t>(row) * row_size(a);
     }
 
-    NpyArray state_, q_filt_, gait_ref_q_, gait_ref_dq_, goal_, plan_;
+    NpyArray state_, q_filt_, goal_, plan_, gait_step_;
 };
 
 inline RolloutContextPD ContextReaderPD::read(int row, std::vector<double>& plan) const
@@ -138,17 +139,15 @@ inline RolloutContextPD ContextReaderPD::read(int row, std::vector<double>& plan
     const double* q_filt = row_start(q_filt_, row);
     std::copy(q_filt, q_filt + NUM_JOINTS, c.q_filt);
 
-    const double* gait_ref_q = row_start(gait_ref_q_, row);
-    c.gait_ref_q.assign(gait_ref_q, gait_ref_q + row_size(gait_ref_q_));
-
-    const double* gait_ref_dq = row_start(gait_ref_dq_, row);
-    c.gait_ref_dq.assign(gait_ref_dq, gait_ref_dq + row_size(gait_ref_dq_));
-
     const double* goal = row_start(goal_, row);
     std::copy(goal, goal + 4, c.goal_quat);
     std::copy(goal + 4, goal + 7, c.command.goal_pos);
     c.command.vx = goal[7];
     c.command.vy = goal[8];
+
+    const double* gait_step = row_start(gait_step_, row);
+    c.phase  = static_cast<int>(gait_step[0]);
+    c.column = static_cast<int>(gait_step[1]);
 
     const double* chosen = row_start(plan_, row);
     plan.assign(chosen, chosen + row_size(plan_));

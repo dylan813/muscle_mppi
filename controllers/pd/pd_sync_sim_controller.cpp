@@ -40,8 +40,7 @@
 // so pd_cost_metrics can roll plans out from a row exactly as that update()
 // did. Created, with any missing folders, when the first row is logged; the
 // prefix's old files are deleted first, at startup. <prefix> is relative to
-// the current directory, like [output.csv]. Needs --cost joint: the files hold
-// that cost's gait references only.
+// the current directory, like [output.csv].
 //
 // --samples <prefix> also writes, one row per CSV row, the samples that row's
 // update() drew and their costs (common/npy.h), to check the scorer
@@ -184,10 +183,6 @@ int main(int argc, char** argv)
     const std::optional<CostType> cost = parse_cost_type(cost_name);
     if (!cost) {
         fprintf(stderr, "--cost activation|joint is required (got '%s')\n", cost_name.c_str());
-        return 1;
-    }
-    if (!contexts_prefix.empty() && *cost != CostType::Joint) {
-        fprintf(stderr, "--contexts needs --cost joint: the files hold that cost's gait references only\n");
         return 1;
     }
 

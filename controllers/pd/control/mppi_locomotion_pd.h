@@ -53,6 +53,20 @@ struct CostTermsPD {
     double effort     = 0.0;   // control_effort_weights
 };
 
+// The terms a cost type records, in the order of pd_cost_metrics' ScoreTerms
+// reply. cost_term_values() gives them from a CostTermsPD.
+inline std::vector<const char*> cost_term_names(CostType type)
+{
+    if (type == CostType::Activation) return {"pos", "orientation", "vel", "ang_vel", "activation"};
+    return {"pos", "orientation", "vel", "ang_vel", "joint", "joint_vel", "torque"};
+}
+
+inline std::vector<double> cost_term_values(CostType type, const CostTermsPD& c)
+{
+    if (type == CostType::Activation) return {c.pos, c.orient, c.vel, c.ang_vel, c.activation};
+    return {c.pos, c.orient, c.vel, c.ang_vel, c.gait, c.joint_vel, c.effort};
+}
+
 // One rollout's cost: total is MPPI's (1e6 when the sum isn't finite; valid is
 // then false), terms the same sum split by term (non-finite when invalid). The
 // total is summed in step_cost()'s order, so the terms match it only to rounding.
@@ -67,7 +81,8 @@ struct RolloutCostPD {
 // update() fills one per solve and rolls every sample out from it
 // (solve_context()); score_plans() rolls plans out from any. The PD mirror of
 // muscle/control/mppi_locomotion.h's RolloutContext. The gait references are
-// the cost type's: the other type's stay empty.
+// the cost type's, built from phase and column by fill_gait_refs(): the other
+// type's stay empty.
 struct RolloutContextPD {
     RobotState          state;
     double              q_filt[NUM_JOINTS] = {};   // filtered joint targets (real_q_filt_ at the solve)
@@ -79,6 +94,12 @@ struct RolloutContextPD {
     // CostType::Joint
     std::vector<double> gait_ref_q;                // horizon × NUM_JOINTS; zeros without an active gait
     std::vector<double> gait_ref_dq;               // horizon × NUM_JOINTS; zeros without an active gait
+
+    // Where the references start: the active phase's index and its gait
+    // column at horizon step 0, the same column in both cost types' gait
+    // tables. -1 for a task without phases.
+    int                 phase  = -1;
+    int                 column = -1;
 
     // Goal-facing orientation target: identity when close to the goal or
     // dwelling, otherwise R_z(yaw)*R_y(pitch) built from the direction to
@@ -190,6 +211,11 @@ public:
     // samples, on OpenMP's threads. Leaves the controller as it was.
     void score_plans(const RolloutContextPD& c, const double* plans, int n, RolloutCostPD* out);
 
+    // Fill c's gait references for this cost type from c.phase and c.column:
+    // that phase's gait over the horizon from that column; zeros when c.column
+    // is -1. Throws if the task has no such phase or the gait no such column.
+    void fill_gait_refs(RolloutContextPD& c) const;
+
 private:
     double rollout(int s) override;   // sample s, from solve_
 
@@ -209,10 +235,6 @@ private:
     // Roll plan (horizon × NUM_JOINTS) out on d from c: MPPI's cost of it,
     // summed over the horizon.
     RolloutCostPD rollout_plan(mjData* d, const double* plan, const RolloutContextPD& c);
-
-    // Fill solve_'s gait references for this cost type: the active gait over
-    // the horizon from its current column; zeros without one.
-    void fill_gait_refs();
 
     // Cost of d's state against c, and step t of c's gait references (the cost
     // type's). q_des[NUM_JOINTS]: this step's commanded joint targets (the raw MPPI
