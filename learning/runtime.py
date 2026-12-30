@@ -1,12 +1,14 @@
-"""gpc's sample command: one sync_sim_controller run of a task, with a trained policy's
-samples next to MPPI's, as learning/runtime.yaml sets (needs controllers/build/sync_sim_controller):
+"""gpc's sample command: one simulator run of a task, with a trained policy's
+samples next to MPPI's, as a settings YAML says (needs the controller's simulator
+in controllers/build/). Muscle by default (learning/runtime.yaml); PD:
 
     python -m learning.runtime walk --out analysis/log/learning/<run>/runtime
+    python -m learning.runtime walk --config learning/runtime_pd.yaml --out analysis/log/learning/<run>/runtime
 
-<out>/<name>.yaml is the task as it ran: the task from runtime.yaml's tasks_yaml,
-with runtime.yaml's policy block and num_threads. sync_sim_controller writes <out>/<name>.csv,
+<out>/<name>.yaml is the task as it ran: the task from the settings' tasks_yaml,
+with their policy block and num_threads. The simulator writes <out>/<name>.csv,
 <name>_qpos.csv and <name>.gif next to it. <name> is --name, else the task.
---num-samples and --warm-start override runtime.yaml's policy block for one run;
+--num-samples and --warm-start override the settings' policy block for one run;
 --mppi-samples overrides the task's n_samples (0: the policy alone).
 """
 
@@ -18,16 +20,19 @@ from pathlib import Path
 
 import yaml
 
-from learning.mppi import COST_TYPE, SYNC_SIM_CONTROLLER, repo_path, write_task_yaml
+from learning.mppi import CONTROLLERS, check_choices, repo_path, write_task_yaml
 
-SETTINGS = Path(__file__).with_name("runtime.yaml")
-KEYS     = {"tasks_yaml", "num_threads", "policy"}
+DEFAULT_PATH = Path(__file__).with_name("runtime.yaml")
+KEYS         = {"controller", "cost", "tasks_yaml", "num_threads", "policy"}
 
 
-def run(task: str, out: Path, name: str, policy_overrides: dict, mppi_samples: int | None) -> None:
-    settings = yaml.safe_load(SETTINGS.read_text())
+def run(config_path: Path, task: str, out: Path, name: str, policy_overrides: dict,
+        mppi_samples: int | None) -> None:
+    settings = yaml.safe_load(config_path.read_text())
     if set(settings) != KEYS:
-        raise SystemExit(f"{SETTINGS}: expected keys {sorted(KEYS)}, got {sorted(settings)}")
+        raise SystemExit(f"{config_path}: expected keys {sorted(KEYS)}, got {sorted(settings)}")
+    check_choices(settings["controller"], settings["cost"], str(config_path))
+    simulator = CONTROLLERS[settings["controller"]].simulator
     policy = {**settings["policy"], **policy_overrides}
 
     csv = out / f"{name}.csv"
@@ -40,25 +45,27 @@ def run(task: str, out: Path, name: str, policy_overrides: dict, mppi_samples: i
                     policy, settings["num_threads"], mppi_samples)
 
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}   # renders the GIF (common/harness.h)
-    cmd = [str(SYNC_SIM_CONTROLLER), task, str(task_yaml.resolve()), str(csv.resolve()), "--cost", COST_TYPE]
+    cmd = [str(simulator), task, str(task_yaml.resolve()), str(csv.resolve()), "--cost", settings["cost"]]
     code = subprocess.run(cmd, env=env).returncode
     if code != 0:
-        raise SystemExit(f"sync_sim_controller exited with {code}")
+        raise SystemExit(f"{simulator.name} exited with {code}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run a task with a trained policy (learning/runtime.yaml).")
-    parser.add_argument("task", help="a task in runtime.yaml's tasks_yaml, e.g. walk")
+    parser = argparse.ArgumentParser(description="Run a task with a trained policy.")
+    parser.add_argument("task", help="a task in the settings' tasks_yaml, e.g. walk")
+    parser.add_argument("--config", type=Path, default=DEFAULT_PATH,
+                        help="settings YAML (default learning/runtime.yaml, muscle; PD: learning/runtime_pd.yaml)")
     parser.add_argument("--out", type=Path, required=True, help="output folder")
     parser.add_argument("--name", help="file name of this run's outputs (default: the task)")
-    parser.add_argument("--num-samples", type=int, help="policy samples per update (default: runtime.yaml's)")
-    parser.add_argument("--warm-start", type=float, help="warm start in [0, 1] (default: runtime.yaml's)")
+    parser.add_argument("--num-samples", type=int, help="policy samples per update (default: the settings')")
+    parser.add_argument("--warm-start", type=float, help="warm start in [0, 1] (default: the settings')")
     parser.add_argument("--mppi-samples", type=int, help="MPPI's samples per update (default: the task's n_samples)")
     args = parser.parse_args()
 
     overrides = {"num_samples": args.num_samples, "warm_start": args.warm_start}
-    run(args.task, args.out, args.name or args.task, {k: v for k, v in overrides.items() if v is not None},
-        args.mppi_samples)
+    run(args.config, args.task, args.out, args.name or args.task,
+        {k: v for k, v in overrides.items() if v is not None}, args.mppi_samples)
 
 
 if __name__ == "__main__":

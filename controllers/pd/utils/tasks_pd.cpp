@@ -45,5 +45,11 @@ TaskConfig load_task(const std::string& task_name, const std::string& yaml_path)
                                      + std::to_string(cfg.pd.act_bandwidth));
     }
 
+    // The policy's observation has no filter state (common/flow_policy.h), and
+    // with the filter on, MPPI's plan depends on it.
+    if (cfg.pd.activation_dynamics && !cfg.policy.path.empty())
+        throw std::runtime_error("Task '" + task_name + "': policy can't be combined with activation_dynamics: "
+                                 "its observation doesn't include the filtered joint targets");
+
     return cfg;
 }

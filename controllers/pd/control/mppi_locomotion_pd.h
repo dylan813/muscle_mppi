@@ -1,10 +1,14 @@
 #pragma once
 
+#include <limits>
+#include <memory>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "base_mppi_pd.h"
 #include "../../common/activation_cost.h"
+#include "../../common/flow_policy.h"
 #include "../../common/gait.h"
 #include "../../common/motor.h"
 #include "../../common/muscle.h"
@@ -97,6 +101,9 @@ struct RolloutContextPD {
 //
 // Storage layout for trajectory_ (size horizon × NUM_JOINTS):
 //   [t * NUM_JOINTS + j] = q_des[t][j]
+//
+// With the task's `policy:` block, a learned policy's plans join MPPI's
+// samples in every update() (sample_policy()).
 class MPPILocomotionPD : public BaseMPPIPD {
 public:
     // Weights from the task's cost block for cost_type (cost_activation or
@@ -165,6 +172,19 @@ public:
     // MPPI's cost of that plan, rolled out over the horizon from the state it
     // started from (as each sample was).
     double plan_cost();
+    // Effective sample size of the softmin weights, 1/Σw²: 1 when one sample
+    // decides the plan, the number of samples when all count equally.
+    double ess() const { return ess_; }
+    // Lowest cost among MPPI's samples and among the policy's (gpc's J_spc and
+    // J_policy, gpc/training.py:86-95); NaN when that group has no samples.
+    double mppi_min()   const { return mppi_min_; }
+    double policy_min() const { return policy_min_; }
+    // Share of the softmin weight on the policy's samples, in [0, 1]: how much
+    // of the plan comes from them. NaN without a policy.
+    double policy_weight() const { return policy_weight_; }
+    // Observation the policy conditions on (common/flow_policy.h), at the
+    // state it planned from. PD has no actuator state to add to the shared terms.
+    void observation(double y[OBS_BASE_DIM]) const;
     // MPPI's cost of each of n plans (n × horizon × NUM_JOINTS, laid out as
     // plan()) into out[0..n), rolled out from c as update() rolls out its
     // samples, on OpenMP's threads. Leaves the controller as it was.
@@ -172,6 +192,19 @@ public:
 
 private:
     double rollout(int s) override;   // sample s, from solve_
+
+    // The policy's samples, rows n_samples onward of actions_, made in two parts
+    // so update() can make them while MPPI's own samples roll out (as the
+    // muscle variant's):
+    //   policy_inputs()  on update()'s thread, after the shift: observation()'s
+    //                    y, the plan MPPI samples around for every sample, and
+    //                    noise from rng_
+    //   sample_policy()  the policy on those inputs, on its own thread
+    void policy_inputs();
+    void sample_policy();
+
+    // costs_[s] = rollout(s) for s in [begin, end), on OpenMP's threads.
+    void roll_out(int begin, int end);
 
     // Roll plan (horizon × NUM_JOINTS) out on d from c: MPPI's cost of it,
     // summed over the horizon.
@@ -228,6 +261,17 @@ private:
 
     double last_compute_ms_ = 20.0;
     int    log_counter_     = 0;
+
+    double ess_           = 0.0;
+    double mppi_min_      = std::numeric_limits<double>::quiet_NaN();
+    double policy_min_    = std::numeric_limits<double>::quiet_NaN();
+    double policy_weight_ = std::numeric_limits<double>::quiet_NaN();
+
+    std::unique_ptr<FlowPolicy> policy_;   // task_.policy; null without one
+
+    // The policy's inputs for the update in progress (policy_inputs()).
+    double              policy_y_[OBS_BASE_DIM] = {};
+    std::vector<double> policy_prev_, policy_noise_;
 
     // Tracks the desired joint positions at the most recently issued command.
     // Seeds rollouts.

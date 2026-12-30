@@ -16,7 +16,7 @@
 #     damping:    explicit   # explicit | implicit: how the motor's kd, and the muscles' force-velocity damping, are integrated
 # Without it the joints are driven directly.
 #
-# Optional, any cubic-sampling task (PolicyParams in utils/tasks.h): a `policy:`
+# Optional, any cubic-sampling task (PolicyParams in common/task_config.h): a `policy:`
 # block adds a learned policy's plans (learning/) to MPPI's samples every update.
 # All keys required.
 #   policy:

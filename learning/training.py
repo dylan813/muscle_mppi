@@ -5,19 +5,21 @@
   fitting       fit_policy, fit_round (gpc's jit_fit), the optimizer
   checkpoints   gpc's rule
   logging       to wandb, as muscle_params_opt/cmaes_walk.py does
-  commands      train: gpc's train(), rounds of sync_sim_controller episodes with the
-                current policy, each round fitted (needs controllers/build/sync_sim_controller):
+  commands      train: gpc's train(), rounds of simulator episodes with the
+                current policy, each round fitted (needs the controller's
+                simulator in controllers/build/). Muscle by default; PD:
 
-                  python -m learning.training train --out analysis/log/gpc/<run>
+                  python -m learning.training train --out analysis/log/learning/<run>
+                  python -m learning.training train --config learning/train_pd.yaml --out analysis/log/learning/<run>
 
                 train --resume: continue that run after its last finished
                 round (e.g. after a crash), with the settings it started with:
 
-                  python -m learning.training train --out analysis/log/gpc/<run> --resume
+                  python -m learning.training train --out analysis/log/learning/<run> --resume
 
-                fit: one round, fitted to existing episodes (sync_sim_controller --dataset):
+                fit: one round, fitted to existing episodes (the simulator's --dataset):
 
-                  python -m learning.training fit --data analysis/data/sync_sim/sync_sim --out analysis/log/gpc/<run>
+                  python -m learning.training fit --data analysis/data/sync_sim/sync_sim --out analysis/log/learning/<run>
 
 Settings come from --config (default learning/train.yaml). MPPI's plans are
 converted to the task's knots (mppi.KnotSpline). The policy is saved to
@@ -36,9 +38,9 @@ import wandb
 import yaml
 from torch import nn
 
-from learning.mppi import (FELL, GOAL, KnotSpline, delete_dataset_files, load_round, repo_path,
-                           round_costs, run_episodes, write_task_yaml)
-from learning.policy import ModelConfig, Policy, export_onnx, to_network
+from learning.mppi import (CONTROLLERS, FELL, GOAL, KnotSpline, check_choices, delete_dataset_files, load_round,
+                           load_task, repo_path, round_costs, run_episodes, write_task_yaml)
+from learning.policy import ModelConfig, Policy, export_onnx
 
 # ── Settings (train.yaml; see it for each value's source) ────────────────────
 
@@ -47,8 +49,13 @@ DEFAULT_PATH = Path(__file__).with_name("train.yaml")
 
 @dataclass
 class MPPITaskConfig:
+    controller: str
+    cost: str
     name: str
     tasks_yaml: str
+
+    def __post_init__(self):
+        check_choices(self.controller, self.cost, "mppi_task")
 
 
 @dataclass
@@ -178,13 +185,13 @@ def fit_policy(model: nn.Module, optimizer: torch.optim.Optimizer, y: torch.Tens
 
 def fit_round(policy: Policy, optimizer: torch.optim.Optimizer, obs: torch.Tensor,
               plans: torch.Tensor, cfg: FitConfig) -> torch.Tensor:
-    """gpc's jit_fit for one round: raw observations [N, OBS_DIM] and plans
-    [N, H, A] in activations. Updates the normalizer with the round, then fits
+    """gpc's jit_fit for one round: raw observations [N, O] and plans
+    [N, H, A] in action units. Updates the normalizer with the round, then fits
     with the network in training mode (gpc: policy.model.train())."""
     device = next(policy.parameters()).device
     policy.model.train()
     y = policy.normalizer.fit_round(obs.to(device))
-    return fit_policy(policy.model, optimizer, y, to_network(plans.to(device)),
+    return fit_policy(policy.model, optimizer, y, policy.to_network(plans.to(device)),
                       cfg.batch_size, cfg.num_epochs)
 
 
@@ -233,10 +240,12 @@ def set_up(cfg: Config, out: Path, logged: dict, run_id: str | None = None) -> S
     run_id: a wandb run to continue."""
     torch.manual_seed(cfg.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    policy = Policy(cfg.model).to(device)
+    task, tasks_yaml = cfg.mppi_task, repo_path(cfg.mppi_task.tasks_yaml)
+    lo, hi = CONTROLLERS[task.controller].action_range(load_task(task.name, tasks_yaml))
+    policy = Policy(cfg.model, task.controller, lo, hi).to(device)
     print(f"training on {device}")
     return Session(policy, make_optimizer(policy, cfg.fit.learning_rate),
-                   KnotSpline.from_task(cfg.mppi_task.name, repo_path(cfg.mppi_task.tasks_yaml)),
+                   KnotSpline.from_task(task.name, tasks_yaml),
                    RunLogger(cfg.wandb, {**asdict(cfg), **logged}, out, run_id))
 
 
@@ -318,7 +327,7 @@ def save_resume_state(session: Session, out: Path, next_round: int) -> None:
 
 def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> None:
     """gpc's train() (gpc/training.py:436-475), from first_round on. Each round
-    collects episodes_per_round sync_sim_controller episodes with the current policy's
+    collects episodes_per_round simulator episodes with the current policy's
     samples next to MPPI's (round 0: the untrained network), fits the policy to
     that round's data only, checkpoints by gpc's rule, and logs gpc's metrics
     plus how many episodes fell or reached the goal and how many rows they
@@ -328,8 +337,10 @@ def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> No
     with, and each episode's CSV, console log and (the first gifs_per_round)
     GIF. The episodes' --dataset files are deleted once fitted.
     """
-    loop, task = cfg.loop, cfg.mppi_task.name
-    print(f"{loop.num_rounds} rounds of {loop.episodes_per_round} {task} episodes, "
+    loop, task, cost = cfg.loop, cfg.mppi_task.name, cfg.mppi_task.cost
+    controller = CONTROLLERS[cfg.mppi_task.controller]
+    print(f"{loop.num_rounds} rounds of {loop.episodes_per_round} {task} episodes "
+          f"({cfg.mppi_task.controller}, {cost} cost), "
           f"{loop.parallel_episodes} at a time with {loop.threads_per_episode} threads each, "
           f"{loop.policy_samples} policy samples per update next to MPPI's")
 
@@ -347,12 +358,13 @@ def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> No
         # Collect (gpc: jit_simulate)
         prefixes = [round_dir / f"episode_{j:03d}" for j in range(loop.episodes_per_round)]
         start = time.time()
-        outcomes = run_episodes(task, tasks_yaml, prefixes, loop.parallel_episodes, loop.gifs_per_round)
+        outcomes = run_episodes(controller, cost, task, tasks_yaml, prefixes,
+                                loop.parallel_episodes, loop.gifs_per_round)
         sim_time = time.time() - start
         costs = round_costs(prefixes)
 
         # Fit to this round's data only (gpc: jit_fit)
-        obs, plans, _ = load_round(prefixes)
+        obs, plans, _ = load_round(controller, prefixes)
         start = time.time()
         losses = fit_round(session.policy, session.optimizer, obs, session.spline.from_plan(plans), cfg.fit)
         fit_time = time.time() - start
@@ -378,9 +390,9 @@ def run_rounds(cfg: Config, session: Session, out: Path, first_round: int) -> No
 
 
 def fit_command(cfg: Config, data: list[str], out: Path) -> None:
-    """One round, fitted to existing episodes (sync_sim_controller --dataset prefixes)."""
+    """One round, fitted to existing episodes (the simulator's --dataset prefixes)."""
     session = set_up(cfg, out, {"data": data})
-    obs, plans, skipped = load_round(data)
+    obs, plans, skipped = load_round(CONTROLLERS[cfg.mppi_task.controller], data)
     if skipped:
         print(f"no data for (fell before logging): {skipped}")
     print(f"round 0: {len(obs)} rows from {len(data) - len(skipped)} episode(s), "
@@ -395,15 +407,15 @@ def fit_command(cfg: Config, data: list[str], out: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train the flow-matching policy (learning/).")
     commands = parser.add_subparsers(dest="command", required=True)
-    train = commands.add_parser("train", help="gpc's training loop: rounds of sync_sim_controller episodes, each fitted")
+    train = commands.add_parser("train", help="gpc's training loop: rounds of simulator episodes, each fitted")
     fit = commands.add_parser("fit", help="fit one round to existing episodes")
     fit.add_argument("--data", nargs="+", required=True,
-                     help="episode prefixes, as given to sync_sim_controller --dataset")
+                     help="episode prefixes, as given to the simulator's --dataset")
     train.add_argument("--resume", action="store_true",
                        help="continue the run at --out after its last finished round, with its own train.yaml")
     for command in (train, fit):
         command.add_argument("--config", type=Path, default=None,
-                             help="settings YAML (default learning/train.yaml)")
+                             help="settings YAML (default learning/train.yaml, muscle; PD: learning/train_pd.yaml)")
         command.add_argument("--out", type=Path, required=True,
                              help="output folder for the policy and wandb's files")
     args = parser.parse_args()

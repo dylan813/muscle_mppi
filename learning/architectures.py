@@ -8,8 +8,8 @@ One small difference remains: PyTorch updates BatchNorm's running variance with
 the unbiased batch variance, Flax with the biased one, a factor n / (n - 1) for
 n = batch size × horizon.
 
-Shapes as in gpc: plans u [B, horizon, NUM_MUSCLES] (time, then muscle),
-observations y [B, OBS_DIM], flow time t [B, 1].
+Shapes as in gpc: plans u [B, horizon, A] (time, then action),
+observations y [B, O], flow time t [B, 1].
 """
 
 import math

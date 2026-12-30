@@ -6,6 +6,9 @@
 #include <cstring>
 #include <algorithm>
 #include <chrono>
+#include <future>
+#include <limits>
+#include <numeric>
 #include <omp.h>
 #include <stdexcept>
 #include <yaml-cpp/yaml.h>
@@ -129,6 +132,11 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
         std::printf("[pd] activation dynamics on q_des: act_bandwidth %.4g /s (alpha %.4g per %.4g ms step, time constant %.4g ms)\n",
                     pd_.act_bandwidth, filter_alpha(pd_.act_bandwidth, task_.motor.physics_dt),
                     1000.0 * task_.motor.physics_dt, 1000.0 / pd_.act_bandwidth);
+
+    if (!task_.policy.path.empty()) {
+        const PolicyShape shape{task_.horizon, knot_x_, OBS_BASE_DIM, "num_joints", NUM_JOINTS};
+        policy_ = std::make_unique<FlowPolicy>(task_.policy.path, shape, task_.policy.device);
+    }
 }
 
 void MPPILocomotionPD::proportional_torques(const double q_des[NUM_JOINTS], double q_filt[NUM_JOINTS],
@@ -216,7 +224,7 @@ RolloutCostPD MPPILocomotionPD::rollout_plan(mjData* d, const double* plan, cons
 
 double MPPILocomotionPD::plan_cost()
 {
-    return rollout_plan(data_[task_.n_samples], trajectory_.data(), solve_).total;
+    return rollout_plan(data_[total_samples()], trajectory_.data(), solve_).total;
 }
 
 void MPPILocomotionPD::score_plans(const RolloutContextPD& c, const double* plans, int n, RolloutCostPD* out)
@@ -349,6 +357,56 @@ double MPPILocomotionPD::step_cost(mjData* d, int t, const double q_des[NUM_JOIN
 }
 
 // ============================================================================
+// Policy samples
+// ============================================================================
+
+void MPPILocomotionPD::observation(double y[OBS_BASE_DIM]) const
+{
+    build_base_observation(solve_.state, command().goal_pos, y);
+}
+
+void MPPILocomotionPD::policy_inputs()
+{
+    const int K      = task_.policy.num_samples;
+    const int stride = task_.horizon * NUM_JOINTS;
+
+    observation(policy_y_);
+
+    policy_prev_.resize(K * stride);
+    for (int k = 0; k < K; ++k) std::copy(trajectory_.begin(), trajectory_.end(), policy_prev_.begin() + k * stride);
+    policy_noise_.resize(K * task_.n_knots * NUM_JOINTS);
+    for (double& v : policy_noise_) v = normal_(rng_);
+}
+
+void MPPILocomotionPD::sample_policy()
+{
+    const int K      = task_.policy.num_samples;
+    const int stride = task_.horizon * NUM_JOINTS;
+
+    // Clamped as every sample is (gpc: hydrax clips all samples, policy's included).
+    double* plans = &actions_[task_.n_samples * stride];
+    policy_->sample(policy_y_, K, policy_prev_.data(), policy_noise_.data(), task_.policy.warm_start, plans);
+    for (int i = 0; i < K * stride; ++i) {
+        const int j = i % NUM_JOINTS;
+        plans[i] = std::clamp(plans[i], action_lo_[j], action_hi_[j]);
+    }
+}
+
+void MPPILocomotionPD::roll_out(int begin, int end)
+{
+    #pragma omp parallel for schedule(dynamic)
+    for (int s = begin; s < end; ++s)
+        costs_[s] = rollout(s);
+}
+
+// Lowest of costs[begin, end), or NaN for an empty range.
+static double lowest(const std::vector<double>& costs, int begin, int end)
+{
+    if (begin == end) return std::numeric_limits<double>::quiet_NaN();
+    return *std::min_element(costs.begin() + begin, costs.begin() + end);
+}
+
+// ============================================================================
 // Main solve
 // ============================================================================
 
@@ -399,20 +457,42 @@ void MPPILocomotionPD::update(const RobotState& state)
 
     sample_actions();
 
-    #pragma omp parallel for schedule(dynamic)
-    for (int s = 0; s < task_.n_samples; ++s)
-        costs_[s] = rollout(s);
+    // MPPI's and the policy's samples alike, as gpc's PolicyAugmentedController
+    // rolls out and weighs them together. The policy makes its samples on its
+    // own thread (on the GPU, or one core) while MPPI's roll out; then its
+    // samples roll out.
+    const int n = total_samples();
+    std::future<void> policy_samples;
+    if (policy_) {
+        policy_inputs();
+        policy_samples = std::async(std::launch::async, &MPPILocomotionPD::sample_policy, this);
+    }
+    roll_out(0, task_.n_samples);
+    if (policy_) {
+        policy_samples.get();   // rethrows the policy's errors
+        roll_out(task_.n_samples, n);
+    }
 
-    // Softmin weights (normalised); cmin logged below as a diagnostic only.
+    // Softmin weights (normalised), scaled by the range of MPPI's own samples
+    // so the policy's can't flatten them (see softmin_weights()); cmin, ESS and
+    // the group minima are diagnostics only.
     std::vector<double> weights;
-    const double cmin = softmin_weights(costs_, task_.lambda, weights);
+    const double cmin = softmin_weights(costs_, task_.lambda, weights, task_.n_samples);
+
+    double w_sq = 0.0;
+    for (double w : weights) w_sq += w * w;
+    ess_           = 1.0 / w_sq;
+    mppi_min_      = lowest(costs_, 0, task_.n_samples);
+    policy_min_    = lowest(costs_, task_.n_samples, n);
+    policy_weight_ = policy_ ? std::accumulate(weights.begin() + task_.n_samples, weights.end(), 0.0)
+                             : std::numeric_limits<double>::quiet_NaN();
 
     // Weighted average update. actions_ is already clamped (built in
-    // sample_actions()/sample_actions_cubic()), so no per-sample re-clamp
+    // sample_actions()/sample_actions_cubic() and sample_policy()), so no per-sample re-clamp
     // here — matches RTWholeBodyMPPI's perturb_action() clipping once and
     // reusing that same array for both rollout and this weighted average.
     std::vector<double> new_traj(stride, 0.0);
-    for (int s = 0; s < task_.n_samples; ++s) {
+    for (int s = 0; s < n; ++s) {
         const double w = weights[s];
         for (int t = 0; t < task_.horizon; ++t)
             for (int j = 0; j < NUM_JOINTS; ++j) {
@@ -430,7 +510,7 @@ void MPPILocomotionPD::update(const RobotState& state)
     // Cost breakdown logging — every 50 updates (0.5 s of sim time at dt = 0.01).
     static constexpr int LOG_INTERVAL = 50;
     if (++log_counter_ % LOG_INTERVAL == 0) {
-        const CostTermsPD c = rollout_plan(data_[task_.n_samples], trajectory_.data(), solve_).terms;
+        const CostTermsPD c = rollout_plan(data_[n], trajectory_.data(), solve_).terms;
         std::printf("[cost]  pos=%6.1f  orientation=%6.1f  vel=%6.1f  ang_vel=%6.1f", c.pos, c.orient, c.vel, c.ang_vel);
         if (cost_type_ == CostType::Activation)
             std::printf("  activation=%6.1f", c.activation);

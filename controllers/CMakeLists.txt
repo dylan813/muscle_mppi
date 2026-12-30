@@ -31,7 +31,7 @@ add_executable(controller
     muscle/controller.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
-    muscle/control/flow_policy.cpp
+    common/flow_policy.cpp
     common/activation_cost.cpp
     common/muscle.cpp
     muscle/utils/tasks.cpp
@@ -44,7 +44,7 @@ add_executable(sync_sim_controller
     muscle/sync_sim_controller.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
-    muscle/control/flow_policy.cpp
+    common/flow_policy.cpp
     common/activation_cost.cpp
     common/muscle.cpp
     muscle/utils/tasks.cpp
@@ -57,7 +57,7 @@ add_executable(cost_metrics
     muscle/cost_metrics.cpp
     muscle/control/base_mppi.cpp
     muscle/control/mppi_locomotion.cpp
-    muscle/control/flow_policy.cpp
+    common/flow_policy.cpp
     common/activation_cost.cpp
     common/muscle.cpp
     muscle/utils/tasks.cpp
@@ -71,21 +71,23 @@ add_executable(pd_sync_sim_controller
     pd/pd_sync_sim_controller.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
+    common/flow_policy.cpp
     common/activation_cost.cpp
     common/muscle.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )
-target_link_libraries(pd_sync_sim_controller ${COMMON_LIBS})
+target_link_libraries(pd_sync_sim_controller ${COMMON_LIBS} onnxruntime::onnxruntime)
 
 # --- PD MPPI's cost at one saved solve, for the landscape toolbox (reads pd_sync_sim_controller --contexts) ---
 add_executable(pd_cost_metrics
     pd/pd_cost_metrics.cpp
     pd/control/base_mppi_pd.cpp
     pd/control/mppi_locomotion_pd.cpp
+    common/flow_policy.cpp
     common/activation_cost.cpp
     common/muscle.cpp
     pd/utils/tasks_pd.cpp
     common/task_config.cpp
 )
-target_link_libraries(pd_cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX)
+target_link_libraries(pd_cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)

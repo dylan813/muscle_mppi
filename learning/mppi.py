@@ -1,41 +1,45 @@
-"""What the C++ controller defines and writes, mirrored for Python. gpc has no
-counterpart: its planner runs inside its own JAX program.
+"""What the C++ controllers (muscle and PD) define and write, mirrored for Python.
+gpc has no counterpart: its planner runs inside its own JAX program.
 
-  observation layout   controllers/muscle/control/observation.h
+  observation layout   controllers/common/flow_policy.h, controllers/muscle/control/observation.h
   repo_path()          controllers/common/task_config.h
+  CONTROLLERS          each controller's simulator, and its policy's sizes and action range
   KnotSpline           the knot steps and not_a_knot_cubic_spline() of
-                       controllers/muscle/control/base_mppi.cpp
-  load_round()         the files sync_sim_controller --dataset writes (controllers/muscle/sync_sim_controller.cpp)
-  episodes             running sync_sim_controller with a policy (gpc's simulate_episode), and
+                       controllers/muscle/control/base_mppi.cpp (PD's: base_mppi_pd.cpp)
+  load_round()         the files the simulators' --dataset writes
+  episodes             running a simulator with a policy (gpc's simulate_episode), and
                        what its runs report
 """
 
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
+import mujoco
 import numpy as np
 import pandas as pd
 import torch
 import yaml
 
-# ── Observation layout (observation.h; see it for what each term is) ─────────
+# ── Observation layout (flow_policy.h, observation.h: what each term is) ─────
 
 NUM_JOINTS  = 12
 NUM_MUSCLES = 2 * NUM_JOINTS   # antagonistic pair per joint
 
 # Start index of each term in y.
-OBS_GOAL    = 0
-OBS_GRAVITY = OBS_GOAL + 3
-OBS_LIN_VEL = OBS_GRAVITY + 3
-OBS_ANG_VEL = OBS_LIN_VEL + 3
-OBS_Q       = OBS_ANG_VEL + 3
-OBS_DQ      = OBS_Q + NUM_JOINTS
-OBS_ACT     = OBS_DQ + NUM_JOINTS
-OBS_DIM     = OBS_ACT + NUM_MUSCLES
+OBS_GOAL     = 0
+OBS_GRAVITY  = OBS_GOAL + 3
+OBS_LIN_VEL  = OBS_GRAVITY + 3
+OBS_ANG_VEL  = OBS_LIN_VEL + 3
+OBS_Q        = OBS_ANG_VEL + 3
+OBS_DQ       = OBS_Q + NUM_JOINTS
+OBS_BASE_DIM = OBS_DQ + NUM_JOINTS          # PD's whole observation
+OBS_ACT      = OBS_BASE_DIM                 # muscle only
+OBS_DIM      = OBS_ACT + NUM_MUSCLES        # muscle's whole observation
 
 # ── Repo paths (task_config.h) ───────────────────────────────────────────────
 
@@ -49,9 +53,57 @@ def repo_path(path: str | Path) -> Path:
     return path if path.is_absolute() else REPO_ROOT / path
 
 
+# ── Controllers ──────────────────────────────────────────────────────────────
+
+def activation_range(task: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Muscle activations: [0, 1] (hill_compute_torques clamps to it)."""
+    return np.zeros(NUM_MUSCLES), np.ones(NUM_MUSCLES)
+
+
+def joint_target_range(task: dict) -> tuple[np.ndarray, np.ndarray]:
+    """PD's joint targets: the limits (rad) of the joints the task's model's first
+    NUM_JOINTS actuators drive, as BaseMPPIPD reads them (base_mppi_pd.cpp)."""
+    model  = mujoco.MjModel.from_xml_path(str(repo_path(task["model_path"])))
+    limits = model.jnt_range[model.actuator_trnid[:NUM_JOINTS, 0]]
+    return limits[:, 0].copy(), limits[:, 1].copy()
+
+
+@dataclass(frozen=True)
+class Controller:
+    """One C++ controller: its lockstep simulator, and what its policy is sized by."""
+    simulator: Path
+    obs_dim: int
+    action_dim: int            # values per plan step
+    action_label: str          # action_dim's label in a policy file (each controller's PolicyShape)
+    action_range: Callable[[dict], tuple[np.ndarray, np.ndarray]]   # lowest and highest action, from a task's YAML
+
+
+BUILD = REPO_ROOT / "controllers/build"
+
+CONTROLLERS = {
+    "muscle": Controller(BUILD / "sync_sim_controller", OBS_DIM, NUM_MUSCLES, "num_muscles", activation_range),
+    "pd":     Controller(BUILD / "pd_sync_sim_controller", OBS_BASE_DIM, NUM_JOINTS, "num_joints", joint_target_range),
+}
+
+# The cost MPPI plans with (the simulators' --cost).
+COST_TYPES = ("activation", "joint")
+
+
+def check_choices(controller: str, cost: str, where: str) -> None:
+    if controller not in CONTROLLERS:
+        raise ValueError(f"{where}: controller is {controller!r}, expected one of {list(CONTROLLERS)}")
+    if cost not in COST_TYPES:
+        raise ValueError(f"{where}: cost is {cost!r}, expected one of {list(COST_TYPES)}")
+
+
+def load_task(name: str, tasks_yaml: str | Path) -> dict:
+    """A task as its tasks YAML defines it."""
+    return yaml.safe_load(Path(tasks_yaml).read_text())[name]
+
+
 # ── Knots (base_mppi.cpp) ────────────────────────────────────────────────────
 #
-# The policy outputs n_knots values per muscle, and a plan's horizon steps are
+# The policy outputs n_knots values per action, and a plan's horizon steps are
 # the spline through them, built exactly as the controller builds its cubic
 # noise. Knots replace whole-horizon plans because gpc's network sees only a
 # short window of a plan. gpc's own plans are 3-4 steps, which the window
@@ -121,9 +173,9 @@ class KnotSpline:
 
     @classmethod
     def from_task(cls, name: str, tasks_yaml: str | Path) -> "KnotSpline":
-        """The knots of a sync_sim_controller task (controllers/muscle/utils/tasks.yaml):
-        its horizon and n_knots, which it must sample with (sample_type: cubic)."""
-        task = yaml.safe_load(Path(tasks_yaml).read_text())[name]
+        """A task's knots: its horizon and n_knots, which it must sample with
+        (sample_type: cubic)."""
+        task = load_task(name, tasks_yaml)
         sample_type = task.get("sample_type", "normal")   # BaseMPPI's defaults
         if sample_type != "cubic":
             raise ValueError(f"task {name!r} samples {sample_type!r} noise, not cubic knots")
@@ -134,7 +186,7 @@ class KnotSpline:
         return len(self.steps)
 
     def to_plan(self, knots: torch.Tensor) -> torch.Tensor:
-        """The spline through each muscle's knots, at every horizon step."""
+        """The spline through each action's knots, at every horizon step."""
         return torch.einsum("hk,nka->nha", self.basis.to(knots), knots)
 
     def from_plan(self, plans: torch.Tensor) -> torch.Tensor:
@@ -152,19 +204,20 @@ class KnotSpline:
         return plans[:, self.steps, :]
 
 
-# ── Dataset files (sync_sim_controller --dataset) ────────────────────────────
+# ── Dataset files (the simulators' --dataset) ────────────────────────────────
 
-OBS_SUFFIX  = "_obs.npy"    # sync_sim_controller.cpp's Dataset::kObsSuffix
-PLAN_SUFFIX = "_plan.npy"   # sync_sim_controller.cpp's Dataset::kPlanSuffix
+OBS_SUFFIX  = "_obs.npy"    # Dataset::kObsSuffix in both simulators
+PLAN_SUFFIX = "_plan.npy"   # Dataset::kPlanSuffix
 
 
-def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tensor, list[str]]:
-    """Join the episodes at prefixes into one round.
+def load_round(controller: Controller,
+               prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tensor, list[str]]:
+    """Join the controller's episodes at prefixes into one round.
 
-    Returns observations [N, OBS_DIM], plans [N, horizon, NUM_MUSCLES] in
-    activations (both float32, episodes in order), and the prefixes skipped
-    because they have neither file: sync_sim_controller writes none for an episode that
-    falls before logging starts.
+    Returns observations [N, obs_dim], plans [N, horizon, action_dim] in the
+    controller's action units (both float32, episodes in order), and the
+    prefixes skipped because they have neither file: a simulator writes none
+    for an episode that falls before logging starts.
     """
     obs, plans, skipped = [], [], []
     for prefix in prefixes:
@@ -176,10 +229,10 @@ def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tens
             raise FileNotFoundError(f"{prefix}: has only one of {OBS_SUFFIX}, {PLAN_SUFFIX}")
 
         y, u = np.load(obs_path), np.load(plan_path)
-        if y.ndim != 2 or y.shape[1] != OBS_DIM:
-            raise ValueError(f"{obs_path}: shape {y.shape}, expected (N, {OBS_DIM})")
-        if u.ndim != 3 or u.shape[2] != NUM_MUSCLES:
-            raise ValueError(f"{plan_path}: shape {u.shape}, expected (N, horizon, {NUM_MUSCLES})")
+        if y.ndim != 2 or y.shape[1] != controller.obs_dim:
+            raise ValueError(f"{obs_path}: shape {y.shape}, expected (N, {controller.obs_dim})")
+        if u.ndim != 3 or u.shape[2] != controller.action_dim:
+            raise ValueError(f"{plan_path}: shape {u.shape}, expected (N, horizon, {controller.action_dim})")
         if len(y) != len(u):
             raise ValueError(f"{prefix}: {len(y)} observations but {len(u)} plans")
         if plans and u.shape[1] != plans[0].shape[1]:
@@ -193,18 +246,13 @@ def load_round(prefixes: Sequence[str | Path]) -> tuple[torch.Tensor, torch.Tens
     return torch.from_numpy(np.concatenate(obs)), torch.from_numpy(np.concatenate(plans)), skipped
 
 
-# ── Episodes (sync_sim_controller runs; gpc's simulate_episode) ──────────────
+# ── Episodes (simulator runs; gpc's simulate_episode) ────────────────────────
 
-SYNC_SIM_CONTROLLER = REPO_ROOT / "controllers/build/sync_sim_controller"
-
-# The cost MPPI plans with in every episode (sync_sim_controller --cost).
-COST_TYPE = "activation"
-
-# How an episode ended: sync_sim_controller stops when the robot falls, when the task's
+# How an episode ended: a simulator stops when the robot falls, when the task's
 # final phase is reached and held, or at the task's sim_duration.
 FELL, GOAL, TIME = "fell", "goal", "time"
 
-# sync_sim_controller's console lines for the first two (common/harness.h: run_sim),
+# The simulators' console lines for the first two (common/harness.h: run_sim),
 # worded stably for run_trials.sh.
 FELL_LINE = "Robot fell at t="
 GOAL_LINE = "Task complete at t="
@@ -213,10 +261,10 @@ GOAL_LINE = "Task complete at t="
 def write_task_yaml(path: Path, task: str, tasks_yaml: Path, policy: dict, threads: int,
                     mppi_samples: int | None = None) -> None:
     """A tasks YAML holding only `task`, as tasks_yaml defines it, with a
-    policy: block (PolicyParams, controllers/muscle/utils/tasks.h: path,
+    policy: block (PolicyParams, controllers/common/task_config.h: path,
     num_samples, warm_start) and `threads` OpenMP threads for its rollouts.
     mppi_samples replaces the task's n_samples (0: the policy's samples alone)."""
-    node = yaml.safe_load(Path(tasks_yaml).read_text())[task]
+    node = load_task(task, tasks_yaml)
     node["policy"] = policy
     node["num_threads"] = threads
     if mppi_samples is not None:
@@ -225,7 +273,7 @@ def write_task_yaml(path: Path, task: str, tasks_yaml: Path, policy: dict, threa
 
 
 def episode_outcome(console: str) -> str:
-    """FELL, GOAL or TIME, from a sync_sim_controller run's console output."""
+    """FELL, GOAL or TIME, from a simulator run's console output."""
     if FELL_LINE in console:
         return FELL
     if GOAL_LINE in console:
@@ -233,16 +281,16 @@ def episode_outcome(console: str) -> str:
     return TIME
 
 
-def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel: int,
-                 gifs: int) -> list[str]:
-    """Run sync_sim_controller once per prefix, `parallel` at a time, and return how each
+def run_episodes(controller: Controller, cost: str, task: str, tasks_yaml: Path, prefixes: Sequence[Path],
+                 parallel: int, gifs: int) -> list[str]:
+    """Run the controller's simulator once per prefix, `parallel` at a time, and return how each
     episode ended. Each writes <prefix>.csv, <prefix>_qpos.csv, its --dataset
     files and its console output to <prefix>.log; the first `gifs` also
     render <prefix>.gif. GIFs render with this Python ($MUSCLE_MPPI_PYTHON)."""
     env = {**os.environ, "MUSCLE_MPPI_PYTHON": sys.executable}
 
     def run(index: int, prefix: Path) -> str:
-        cmd = [str(SYNC_SIM_CONTROLLER), task, str(tasks_yaml), f"{prefix}.csv", "--cost", COST_TYPE,
+        cmd = [str(controller.simulator), task, str(tasks_yaml), f"{prefix}.csv", "--cost", cost,
                "--dataset", str(prefix)]
         if index >= gifs:
             cmd.append("--no-gif")
@@ -250,7 +298,7 @@ def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel
         with log.open("w") as out:
             code = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, env=env).returncode
         if code != 0:
-            raise RuntimeError(f"sync_sim_controller exited with {code}; see {log}")
+            raise RuntimeError(f"{controller.simulator.name} exited with {code}; see {log}")
         return episode_outcome(log.read_text())
 
     with ThreadPoolExecutor(parallel) as pool:
@@ -260,7 +308,7 @@ def run_episodes(task: str, tasks_yaml: Path, prefixes: Sequence[Path], parallel
 def round_costs(prefixes: Sequence[Path]) -> dict[str, float]:
     """gpc's per-round costs (gpc/training.py:365-372), over every logged step of
     every episode: the mean lowest cost among MPPI's samples and among the
-    policy's (sync_sim_controller's mppi_min, policy_min columns), and the share of steps
+    policy's (the CSV's mppi_min, policy_min columns), and the share of steps
     where the policy's is lower."""
     steps = pd.concat([pd.read_csv(f"{prefix}.csv", usecols=["mppi_min", "policy_min"])
                        for prefix in prefixes])

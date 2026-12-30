@@ -32,7 +32,7 @@ public:
     //   sample_center()  [n_knots × NUM_JOINTS], trajectory_ at the knot steps the samples were drawn around
     //   sample_noise()   [n_samples × n_knots × NUM_JOINTS] as [(s * n_knots + k) * NUM_JOINTS + j],
     //                    the noise sample_actions_cubic() added at each knot
-    //   sample_costs()   [n_samples], MPPI's cost of each sample
+    //   sample_costs()   MPPI's cost of each sample, the first n_samples entries
     void record_samples();
     const std::vector<double>& sample_center() const { return sample_center_; }
     const std::vector<double>& sample_noise()  const { return sample_noise_; }
@@ -43,7 +43,7 @@ protected:
     // update in progress plans from, which the subclass holds.
     virtual double rollout(int s) = 0;
 
-    // Fills actions_[s][t][j] with this iteration's per-sample, per-timestep
+    // Fills actions_[s][t][j], s < n_samples, with this iteration's per-sample, per-timestep
     // desired joint positions — already clamped to [action_lo_, action_hi_],
     // ready to use directly for both rollout and the weighted-average update
     // (mirrors RTWholeBodyMPPI's perturb_action(), which returns this same
@@ -53,14 +53,18 @@ protected:
     void sample_actions_cubic();
     void set_mj_state(mjData* d, const RobotState& state);
 
+    // Samples per update: MPPI's n_samples, then the policy's num_samples
+    // (task_.policy), as gpc's PolicyAugmentedController appends them.
+    int total_samples() const { return task_.n_samples + task_.policy.num_samples; }
+
     TaskConfig task_;
 
     mjModel*             model_ = nullptr;
-    std::vector<mjData*> data_;        // [n_samples + 1]: rollout slots + prediction
+    std::vector<mjData*> data_;        // [total_samples() + 1]: rollout slots + prediction
 
     std::vector<double> trajectory_;
-    std::vector<double> actions_;
-    std::vector<double> costs_;
+    std::vector<double> actions_;      // [total_samples() × horizon × NUM_JOINTS]
+    std::vector<double> costs_;        // [total_samples()]
 
     // Knot timesteps (0..horizon-1) used by sample_actions_cubic() when
     // task_.sample_type == "cubic". Built once in the constructor.

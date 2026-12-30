@@ -131,6 +131,43 @@ static std::optional<PushParams> load_push(const YAML::Node& node, double dt)
     return push;
 }
 
+// Optional `policy:` block (PolicyParams). Every key is required and unknown
+// keys throw. The policy outputs the plan's knots, so it needs cubic sampling.
+static PolicyParams load_policy(const YAML::Node& node, const std::string& sample_type)
+{
+    PolicyParams policy;
+    if (!node) return policy;
+
+    for (const auto& kv : node) {
+        const std::string key = kv.first.as<std::string>();
+        if (key != "path" && key != "num_samples" && key != "warm_start" && key != "device")
+            throw std::runtime_error("Field 'policy': unknown key '" + key
+                                     + "' (expected path, num_samples, warm_start, device)");
+    }
+    for (const char* key : {"path", "num_samples", "warm_start", "device"})
+        if (!node[key]) throw std::runtime_error(std::string("Field 'policy.") + key + "': required");
+
+    policy.path        = repo_path(node["path"].as<std::string>());
+    policy.num_samples = node["num_samples"].as<int>();
+    policy.warm_start  = node["warm_start"].as<double>();
+
+    const std::string device = node["device"].as<std::string>();
+    if      (device == "cpu")  policy.device = PolicyDevice::Cpu;
+    else if (device == "cuda") policy.device = PolicyDevice::Cuda;
+    else throw std::runtime_error("Field 'policy.device': expected cpu or cuda, got '" + device + "'");
+
+    if (policy.num_samples < 1)
+        throw std::runtime_error("Field 'policy.num_samples': expected at least 1, got "
+                                 + std::to_string(policy.num_samples));
+    if (!(policy.warm_start >= 0.0 && policy.warm_start <= 1.0))
+        throw std::runtime_error("Field 'policy.warm_start': expected a value in [0, 1], got "
+                                 + std::to_string(policy.warm_start));
+    if (sample_type != "cubic")
+        throw std::runtime_error("Field 'policy': needs sample_type cubic (it outputs the plan's knots), got '"
+                                 + sample_type + "'");
+    return policy;
+}
+
 static TaskEnd load_end_on(const YAML::Node& node)
 {
     if (!node) return TaskEnd::Success;
@@ -165,6 +202,11 @@ void load_task_base(const YAML::Node& t, TaskConfigBase& cfg)
 
     load_motor(t["motor"], cfg.dt, cfg.motor);
     cfg.push = load_push(t["push"], cfg.dt);
+
+    cfg.policy = load_policy(t["policy"], cfg.sample_type);
+    if (cfg.n_samples < 0 || cfg.n_samples + cfg.policy.num_samples < 1)
+        throw std::runtime_error("n_samples (" + std::to_string(cfg.n_samples) + ") plus policy.num_samples ("
+                                 + std::to_string(cfg.policy.num_samples) + ") must be at least 1");
 
     if (t["phases"]) {
         const YAML::Node& phases = t["phases"];

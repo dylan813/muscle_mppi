@@ -1,5 +1,4 @@
 #include "mppi_locomotion.h"
-#include "flow_policy.h"
 #include "../../common/control_utils.h"
 #include "../../common/harness.h"   // settle_standing() for the warm start
 
@@ -135,8 +134,10 @@ MPPILocomotion::MPPILocomotion(const std::string& task_name, const std::string& 
     damping_per_step_ = task_.motor.damping == MotorDamping::Implicit;
     ensure_thread_models();
 
-    if (!task_.policy.path.empty())
-        policy_ = std::make_unique<FlowPolicy>(task_.policy.path, task_.horizon, knot_x_, task_.policy.device);
+    if (!task_.policy.path.empty()) {
+        const PolicyShape shape{task_.horizon, knot_x_, OBS_DIM, "num_muscles", NUM_MUSCLES};
+        policy_ = std::make_unique<FlowPolicy>(task_.policy.path, shape, task_.policy.device);
+    }
 }
 
 MPPILocomotion::~MPPILocomotion()

@@ -1,11 +1,13 @@
-# Runtime settings (learning/runtime.py): MPPI with a trained policy's samples,
+# Runtime settings, muscle (learning/runtime.py; PD: runtime_pd.yaml): MPPI with a trained policy's samples,
 # on any task. The policy block is added to whichever task runs; tasks_yaml
 # itself is left as it is.
 
+controller: muscle             # muscle | pd: which simulator runs (mppi.CONTROLLERS)
+cost: activation               # activation | joint: the cost MPPI plans with (--cost)
 tasks_yaml: controllers/muscle/utils/tasks.yaml   # where the task comes from; relative to the repo root
 num_threads: 0                 # OpenMP threads for MPPI's rollouts (0: OpenMP's default, all cores)
 
-policy:                        # PolicyParams (controllers/muscle/utils/tasks.h); sync_sim_controller checks the keys
+policy:                        # PolicyParams (controllers/common/task_config.h); the simulator checks the keys
   path: analysis/log/learning/walk_gen27/policy.onnx   # relative to the repo root
   num_samples: 30              # policy samples per update, next to the task's n_samples
   warm_start: 0.75             # in [0, 1]: flow from noise (0) or from MPPI's plan (1)

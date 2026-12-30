@@ -141,6 +141,20 @@ struct PushParams {
     double   radius     = 0.0;   // DownForce: m
 };
 
+// Where the policy runs: on the CPU (one core), or on the GPU through ONNX
+// Runtime's CUDA provider, leaving the cores to the rollouts.
+enum class PolicyDevice { Cpu, Cuda };
+
+// Learned policy (learning/) whose plans join MPPI's samples every update(),
+// from the task's optional `policy:` block. Without the block, path is empty
+// and there is no policy.
+struct PolicyParams {
+    std::string  path;                          // ONNX file (learning/policy.py: export_onnx), absolute
+    int          num_samples = 0;               // policy samples per update, on top of n_samples
+    double       warm_start  = 0.0;             // in [0, 1]; 0 flows from noise alone, as gpc trains
+    PolicyDevice device      = PolicyDevice::Cpu;
+};
+
 // Which cost MPPI plans with. Picked per run (--cost) and read from the task's cost_activation or
 // cost_joint block. Both score the base the same way; they differ in how they
 // track the gait:
@@ -217,6 +231,8 @@ struct TaskConfigBase {
 
     // Random pushes during a sim run (PushParams); empty without a `push:` block.
     std::optional<PushParams> push;
+
+    PolicyParams policy;
 };
 
 // ============================================================================

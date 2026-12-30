@@ -127,9 +127,6 @@ struct RolloutContext {
 //
 // With the task's `policy:` block, a learned policy's plans join MPPI's
 // samples in every update() (sample_policy()).
-
-class FlowPolicy;   // control/flow_policy.h
-
 class MPPILocomotion : public BaseMPPI {
 public:
     // Weights from the task's cost block for cost_type (cost_activation or

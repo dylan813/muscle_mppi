@@ -66,6 +66,17 @@ default_pd_quad: &default_pd_quad
 #     damping:    explicit   # explicit | implicit: how the motor's kd is integrated
 # Without it the joints are driven directly.
 #
+# Optional, any cubic-sampling task (both variants, PolicyParams in
+# common/task_config.h): a `policy:` block adds a learned policy's plans
+# (learning/) to MPPI's samples every update. All keys required. Not with
+# activation_dynamics, whose filter state the policy doesn't see.
+#   policy:
+#     path:        analysis/log/learning/<run>/policy.onnx   # repo-relative or absolute
+#     num_samples: 30    # policy samples per update, on top of n_samples
+#     warm_start:  0.0   # in [0, 1]: flow from noise (0, as gpc trains) or from MPPI's plan (1)
+#     device:      cpu   # cpu | cuda: where the policy runs (cuda needs the muscle env's cuDNN, environment.yml)
+# n_samples: 0 then leaves the policy's samples alone. Without it, MPPI samples alone.
+#
 # Optional, any task (both variants, PushParams in common/task_config.h): a
 # `push:` block makes the sims push the trunk at a fixed interval. Each type
 # takes only its own keys, all required.

@@ -7,7 +7,7 @@
 //
 // Run from any directory (e.g. controllers/build/):
 //   ./pd_sync_sim_controller [task] [yaml] [output.csv] --cost <activation|joint> [--name <run>] [--save <name>]
-//                 [--no-gif] [--contexts <prefix>] [--samples <prefix>]
+//                 [--no-gif] [--dataset <prefix>] [--contexts <prefix>] [--samples <prefix>]
 //   ./pd_sync_sim_controller walk_rough --cost joint --name rough_test1   # -> analysis/data/pd_sync_sim/rough_test1.csv/_qpos.csv/.gif
 // Defaults read controllers/pd/utils/tasks_pd.yaml and write to
 // analysis/data/pd_sync_sim/pd_sync_sim.csv (a dedicated output directory,
@@ -29,6 +29,12 @@
 // deleted first, so --no-gif leaves no GIF there at all. See run_sim() in
 // common/harness.h.
 //
+// --dataset <prefix> also writes the policy's training data (learning/), one
+// row per CSV row, from the update() that row's step ran:
+//   <prefix>_obs.npy   (N, OBS_BASE_DIM)         observation() (common/flow_policy.h)
+//   <prefix>_plan.npy  (N, horizon, NUM_JOINTS)  plan()
+// Created and cleared like the --contexts files.
+//
 // --contexts <prefix> also writes, one row per CSV row, what that row's update()
 // planned from and the plan it chose, in float64 (control/context_files_pd.h),
 // so pd_cost_metrics can roll plans out from a row exactly as that update()
@@ -39,14 +45,14 @@
 //
 // --samples <prefix> also writes, one row per CSV row, the samples that row's
 // update() drew and their costs (common/npy.h), to check the scorer
-// against them. Needs cubic sampling, checked before the run starts. Created
-// and cleared like the --contexts files.
+// against them. Needs cubic sampling and no policy, checked before the run
+// starts. Created and cleared like the --contexts files.
 //
 // Output CSV columns:
 //   t, px, py, pz, vx, vy, vz, qw, roll_deg, wx, wy, wz, dq_j0..dq_j{NUM_JOINTS-1},
 //   fn_FR..fn_RL, ft_FR..ft_RL, solve_ms, qdes_j0..qdes_j{NUM_JOINTS-1},
 //   qdes_filt_j0..qdes_filt_j{NUM_JOINTS-1}, tau_j0..tau_j{NUM_JOINTS-1},
-//   tau_applied_j0..tau_applied_j{NUM_JOINTS-1}, plan_cost
+//   tau_applied_j0..tau_applied_j{NUM_JOINTS-1}, plan_cost, ess, mppi_min, policy_min, policy_weight
 //   and, last, the push columns for a task with a push: block (Pusher in common/harness.h).
 //   tau_j* is the motor command (the PD torque) of the row's last physics step,
 //   before the torque limit; tau_applied_j* the torque the
@@ -70,6 +76,9 @@
 //   plan_cost is the chosen plan's predicted cost over the horizon, rolled out
 //   from the state that update() started from (MPPILocomotionPD::plan_cost());
 //   computed outside the timed solve.
+//   ess, mppi_min, policy_min and policy_weight describe that update()'s
+//   samples (MPPILocomotionPD's getters of the same names); the policy's two
+//   are NaN for a task without a policy: block.
 
 #include <filesystem>
 #include <memory>
@@ -83,6 +92,26 @@
 #include "control/mppi_locomotion_pd.h"
 #include "../common/harness.h"
 #include "../common/npy.h"
+
+// The --dataset files (see the top of this file).
+struct Dataset {
+    static constexpr const char* kObsSuffix  = "_obs.npy";
+    static constexpr const char* kPlanSuffix = "_plan.npy";
+
+    NpyWriter obs;
+    NpyWriter plan;
+
+    Dataset(const std::string& prefix, int horizon)
+        : obs(prefix + kObsSuffix, {OBS_BASE_DIM}), plan(prefix + kPlanSuffix, {horizon, NUM_JOINTS}) {}
+
+    void append(const MPPILocomotionPD& mppi)
+    {
+        double y[OBS_BASE_DIM];
+        mppi.observation(y);
+        obs.append(y);
+        plan.append(mppi.plan().data());
+    }
+};
 
 // Moves argv into rest, except `<flag> <value>` (or `<flag>=<value>`), which
 // goes to value, so run_sim() never sees it. Returns false if the value is
@@ -139,11 +168,14 @@ static void create_folders(const std::string& prefix)
 
 int main(int argc, char** argv)
 {
-    std::vector<char*> without_cost, without_contexts, args;
-    std::string cost_name, contexts_prefix, samples_prefix;
+    std::vector<char*> without_cost, without_dataset, without_contexts, args;
+    std::string cost_name, dataset_prefix, contexts_prefix, samples_prefix;
     if (!take_flag_arg(argc, argv, "--cost", "activation or joint", without_cost, cost_name)) return 1;
-    if (!take_flag_arg(static_cast<int>(without_cost.size()), without_cost.data(), "--contexts", "a file prefix",
-                       without_contexts, contexts_prefix))
+    if (!take_flag_arg(static_cast<int>(without_cost.size()), without_cost.data(), "--dataset", "a file prefix",
+                       without_dataset, dataset_prefix))
+        return 1;
+    if (!take_flag_arg(static_cast<int>(without_dataset.size()), without_dataset.data(), "--contexts",
+                       "a file prefix", without_contexts, contexts_prefix))
         return 1;
     if (!take_flag_arg(static_cast<int>(without_contexts.size()), without_contexts.data(), "--samples",
                        "a file prefix", args, samples_prefix))
@@ -159,8 +191,10 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    std::unique_ptr<Dataset>         dataset;
     std::unique_ptr<ContextWriterPD> contexts;
     std::unique_ptr<SampleWriter>    samples;
+    if (!dataset_prefix.empty())  remove_files(dataset_prefix, {Dataset::kObsSuffix, Dataset::kPlanSuffix});
     if (!contexts_prefix.empty()) remove_files(contexts_prefix, context_file_suffixes());
     if (!samples_prefix.empty())  remove_files(samples_prefix, SampleWriter::suffixes());
 
@@ -175,6 +209,10 @@ int main(int argc, char** argv)
             if (task.sample_type != "cubic") {
                 std::fprintf(stderr, "--samples needs sample_type \"cubic\"; the task has \"%s\"\n",
                              task.sample_type.c_str());
+                return false;
+            }
+            if (task.policy.num_samples > 0) {
+                std::fprintf(stderr, "--samples records MPPI's own samples only; the task has a policy\n");
                 return false;
             }
             mppi.record_samples();
@@ -194,9 +232,9 @@ int main(int argc, char** argv)
         for (int j = 0; j < NUM_JOINTS; ++j) csv << ",qdes_filt_j" << j;
         for (int j = 0; j < NUM_JOINTS; ++j) csv << ",tau_j" << j;
         for (int j = 0; j < NUM_JOINTS; ++j) csv << ",tau_applied_j" << j;
-        csv << ",plan_cost";
+        csv << ",plan_cost,ess,mppi_min,policy_min,policy_weight";
     };
-    spec.extra_row = [&contexts, &contexts_prefix, &samples, &samples_prefix](
+    spec.extra_row = [&dataset, &dataset_prefix, &contexts, &contexts_prefix, &samples, &samples_prefix](
                          std::ostream& csv, MPPILocomotionPD& mppi, const RobotState& state) {
         const double* qdes = mppi.q_des();
         for (int j = 0; j < NUM_JOINTS; ++j) csv << "," << qdes[j];
@@ -208,9 +246,17 @@ int main(int argc, char** argv)
         mppi.applied_torque(state, applied);
         for (int j = 0; j < NUM_JOINTS; ++j) csv << "," << applied[j];
         csv << "," << mppi.plan_cost();
+        csv << "," << mppi.ess() << "," << mppi.mppi_min() << "," << mppi.policy_min() << "," << mppi.policy_weight();
 
         // The files open with the first row: the horizon comes from the
         // controller run_sim() builds.
+        if (!dataset_prefix.empty()) {
+            if (!dataset) {
+                create_folders(dataset_prefix);
+                dataset = std::make_unique<Dataset>(dataset_prefix, mppi.task_ref().horizon);
+            }
+            dataset->append(mppi);
+        }
         if (!contexts_prefix.empty()) {
             if (!contexts) {
                 create_folders(contexts_prefix);
