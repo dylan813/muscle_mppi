@@ -57,6 +57,8 @@ cmake ..
 make -j$(nproc)
 ```
 
+The build also makes `libmuscle_mppi.so`, both variants behind one interface (`controllers/robot_mppi.h`) for use from another robot stack such as quad-sdk. From a CMake project, use `find_package(muscle_mppi)` with `muscle_mppi_DIR` set to `controllers/build/`.
+
 # Online Sim
 
 `controller` (muscle) and `pd_controller` (PD) run MPPI in real time against the unitree_mujoco simulator over DDS: the simulator keeps its own clock, and the controller plans once per task `dt` of that clock while the robot keeps moving. `launch_sim.sh` starts both, each on its own CPU cores; on shared cores MPPI's threads starve the simulator and its clock stalls during solves.

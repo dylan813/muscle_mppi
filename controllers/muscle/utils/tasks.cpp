@@ -6,6 +6,8 @@
 
 #include "../../common/task_config.h"
 
+namespace muscle {
+
 TaskConfig load_task(const std::string& task_name, const std::string& yaml_path)
 {
     const YAML::Node t = load_task_node(task_name, yaml_path);
@@ -31,3 +33,5 @@ TaskConfig load_task(const std::string& task_name, const std::string& yaml_path)
 
     return cfg;
 }
+
+}  // namespace muscle

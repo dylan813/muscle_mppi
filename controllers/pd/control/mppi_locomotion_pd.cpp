@@ -13,6 +13,8 @@
 #include <stdexcept>
 #include <yaml-cpp/yaml.h>
 
+namespace pd {
+
 // Cost-shaping PD gains for the control-effort term (RTWholeBodyMPPI's
 // hardcoded kp = 50, kd = 3 — see step_cost() for why these differ from the
 // actuator's own gains).
@@ -541,3 +543,5 @@ void MPPILocomotionPD::update(const RobotState& state)
     last_compute_ms_ = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - t_start).count();
 }
+
+}  // namespace pd

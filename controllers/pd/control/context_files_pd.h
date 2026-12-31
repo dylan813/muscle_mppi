@@ -23,6 +23,8 @@
 #include "mppi_locomotion_pd.h"
 #include "../../common/npy.h"
 
+namespace pd {
+
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
 constexpr int kContextGoalSize  = 4 + 3 + 2;
 
@@ -153,3 +155,5 @@ inline RolloutContextPD ContextReaderPD::read(int row, std::vector<double>& plan
     plan.assign(chosen, chosen + row_size(plan_));
     return c;
 }
+
+}  // namespace pd

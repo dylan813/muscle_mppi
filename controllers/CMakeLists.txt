@@ -104,3 +104,27 @@ add_executable(pd_cost_metrics
     common/task_config.cpp
 )
 target_link_libraries(pd_cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)
+
+# --- Both variants behind one interface (robot_mppi.h), for other robot stacks ---
+# --- (quad-sdk's robot_driver). No DDS; only make_robot_mppi() is exported.   ---
+add_library(muscle_mppi SHARED
+    robot_mppi.cpp
+    muscle/control/base_mppi.cpp
+    muscle/control/mppi_locomotion.cpp
+    muscle/utils/tasks.cpp
+    pd/control/base_mppi_pd.cpp
+    pd/control/mppi_locomotion_pd.cpp
+    pd/utils/tasks_pd.cpp
+    common/flow_policy.cpp
+    common/activation_cost.cpp
+    common/muscle.cpp
+    common/task_config.cpp
+)
+set_target_properties(muscle_mppi PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+target_include_directories(muscle_mppi INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(muscle_mppi INTERFACE MUSCLE_MPPI_ROOT="${MUSCLE_MPPI_ROOT}")
+target_link_libraries(muscle_mppi PRIVATE mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)
+target_link_options(muscle_mppi PRIVATE -Wl,--disable-new-dtags)
+
+# find_package(muscle_mppi) from another project, with muscle_mppi_DIR set to this build folder.
+export(TARGETS muscle_mppi FILE ${CMAKE_CURRENT_BINARY_DIR}/muscle_mppiConfig.cmake)

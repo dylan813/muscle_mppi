@@ -98,6 +98,8 @@
 #include "../common/harness.h"
 #include "../common/npy.h"
 
+using namespace muscle;
+
 // The --dataset files (see the top of this file).
 struct Dataset {
     static constexpr const char* kObsSuffix  = "_obs.npy";

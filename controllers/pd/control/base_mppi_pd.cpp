@@ -6,6 +6,8 @@
 #include <omp.h>
 #include <stdexcept>
 
+namespace pd {
+
 static void mujoco_warning_noop(const char*) {}
 
 // Solves the dense linear system A x = b (n x n, row-major A) via Gaussian elimination
@@ -290,3 +292,5 @@ void BaseMPPIPD::set_mj_state(mjData* d, const RobotState& state) {
 
     mj_forward(model_, d);
 }
+
+}  // namespace pd

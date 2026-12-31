@@ -36,6 +36,7 @@
 #include <unitree/idl/go2/SportModeState_.hpp>
 
 #include "harness.h"
+#include "motor_command.h"
 
 using Clock = std::chrono::steady_clock;
 
@@ -43,8 +44,8 @@ inline constexpr const char* kTopicLowCmd    = "rt/lowcmd";
 inline constexpr const char* kTopicLowState  = "rt/lowstate";
 inline constexpr const char* kTopicSportMode = "rt/sportmodestate";
 
-// LowCmd values that switch a motor's position and velocity loops off (unitree_sdk2's Go2 examples).
-inline constexpr double kPosStopF = 2.146E+9f;
+// LowCmd value that switches a motor's velocity loop off, as kPosStopF does its
+// position loop (unitree_sdk2's Go2 examples).
 inline constexpr double kVelStopF = 16000.0f;
 
 inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -110,35 +111,6 @@ private:
     double sumsq_[NUM_JOINTS] = {};
     int    seen_ = 0, count_ = 0;
 };
-
-// One LowCmd for the joints: each motor applies tau + kp·(q − q_now) − kd·q̇ at
-// its own rate, with its current position and velocity, until the next one.
-struct MotorCommand {
-    double q[NUM_JOINTS]   = {};   // position target (rad); kPosStopF to track none
-    double kp[NUM_JOINTS]  = {};
-    double kd[NUM_JOINTS]  = {};
-    double tau[NUM_JOINTS] = {};
-};
-
-// Torques with damping and no position target.
-inline MotorCommand torque_command(const double tau[NUM_JOINTS], const double kd[NUM_JOINTS])
-{
-    MotorCommand cmd;
-    std::fill(cmd.q, cmd.q + NUM_JOINTS, kPosStopF);
-    std::copy(tau, tau + NUM_JOINTS, cmd.tau);
-    std::copy(kd, kd + NUM_JOINTS, cmd.kd);
-    return cmd;
-}
-
-// Position targets with one pair of gains.
-inline MotorCommand position_command(const double q[NUM_JOINTS], double kp, double kd)
-{
-    MotorCommand cmd;
-    std::copy(q, q + NUM_JOINTS, cmd.q);
-    std::fill(cmd.kp, cmd.kp + NUM_JOINTS, kp);
-    std::fill(cmd.kd, cmd.kd + NUM_JOINTS, kd);
-    return cmd;
-}
 
 // What the robot last reported. RobotLink::latest() gives state.pos and
 // state.vel at the trunk origin (imu_to_trunk()), as the controller expects.
@@ -392,6 +364,7 @@ struct RobotModel {
     FootGeoms feet;
     FallGeoms fall;
     double    imu_offset[3] = {};   // the IMU site in the trunk frame
+    double    joint_damping[NUM_JOINTS] = {};
 
     ~RobotModel() { if (d) mj_deleteData(d); if (m) mj_deleteModel(m); }
 };
@@ -406,6 +379,7 @@ inline bool load_robot_model(const std::string& path, RobotModel& rm)
     if (!rm.m) { fprintf(stderr, "mj_loadXML: %s\n", err); return false; }
     rm.d = mj_makeData(rm.m);
     joint_addresses(rm.m, rm.qa, rm.qv);
+    for (int j = 0; j < NUM_JOINTS; ++j) rm.joint_damping[j] = rm.m->dof_damping[rm.qv[j]];
     rm.feet = find_foot_geoms(rm.m);
 
     const int base = find_base_body(rm.m);
@@ -446,29 +420,6 @@ inline void rebuild(RobotModel& rm, const Reading& r)
         rm.d->ctrl[j]        = r.tau_sim[j];
     }
     mj_forward(rm.m, rm.d);
-}
-
-// Whether the real-time loop can run the task as run_sim() does; prints why not.
-inline bool supported(const TaskConfigBase& task)
-{
-    bool ok = true;
-
-    if (task.motor.substeps != 1) {
-        fprintf(stderr, "motor.substeps is %d; the real-time controller runs one physics step per control step.\n",
-                task.motor.substeps);
-        ok = false;
-    }
-    if (task.push) {
-        fprintf(stderr, "The task has a push: block; pushes act on the simulator's state, which DDS can't reach.\n");
-        ok = false;
-    }
-    const double dt_ms = task.dt * 1000.0;
-    if (std::abs(dt_ms - std::round(dt_ms)) > 1e-9) {
-        fprintf(stderr, "dt %.6g s is not whole milliseconds, the robot clock's unit.\n", task.dt);
-        ok = false;
-    }
-
-    return ok;
 }
 
 // The stand-up ramp and hold (harness.h), one PD target per new robot

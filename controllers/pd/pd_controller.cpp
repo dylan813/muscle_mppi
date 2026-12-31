@@ -7,20 +7,18 @@
 // (../common/realtime.h); output goes to analysis/data/pd_online_sim/. A task
 // with a policy: block runs its learned policy, as in pd_sync_sim_controller.
 //
-// The command is the joint targets with the PD gains, so the robot's motor
-// runs the PD law at its own rate; the rollouts and pd_sync_sim_controller
-// hold its torque for a control step instead. MPPI plans with
-// pd.joint_damping, which the robot's joints don't have: the difference is
-// sent as extra kd, and so counts toward the torque limit (motor_kd()).
+// The command sent is motor_command()'s (motor_command_pd.h).
 
 #include <algorithm>
-#include <cstdio>
 #include <memory>
 #include <ostream>
 #include <string>
 
 #include "control/mppi_locomotion_pd.h"
+#include "motor_command_pd.h"
 #include "../common/realtime.h"
+
+using namespace pd;
 
 // The PD variant's columns. Those named as in pd_sync_sim_controller mean the same.
 // Torque (N·m):
@@ -70,39 +68,6 @@ struct PDColumns {
     }
 };
 
-// Motor kd that gives joint j the damping MPPI plans with: the PD law's and
-// the driver's kd, plus the planned joint damping the robot's own lacks.
-static double motor_kd(const TaskConfig& task, const RobotModel& rm, int j)
-{
-    return task.pd.kd[j] + task.motor.driver_kd[j] + task.pd.joint_damping[j] - rm.m->dof_damping[rm.qv[j]];
-}
-
-static bool damping_supported(const MPPILocomotionPD& mppi, const RobotModel& rm)
-{
-    for (int j = 0; j < NUM_JOINTS; ++j) {
-        const double kd = motor_kd(mppi.task_ref(), rm, j);
-        if (kd >= 0.0) continue;
-        fprintf(stderr, "Joint %d has more damping than MPPI plans with; the motor would need kd %g.\n", j, kd);
-        return false;
-    }
-    return true;
-}
-
-static MotorCommand motor_command(MPPILocomotionPD& mppi, const RobotState& state, const RobotModel& rm)
-{
-    double held_torque[NUM_JOINTS];   // for the log only: the motor computes its own
-    mppi.actuate(state, held_torque);
-
-    const TaskConfig& task = mppi.task_ref();
-    MotorCommand cmd;
-    for (int j = 0; j < NUM_JOINTS; ++j) {
-        cmd.q[j]  = mppi.q_des_filt()[j];
-        cmd.kp[j] = task.pd.kp[j];
-        cmd.kd[j] = motor_kd(task, rm, j);
-    }
-    return cmd;
-}
-
 int main(int argc, const char** argv)
 {
     RealtimeSpec<MPPILocomotionPD, PDColumns> spec;
@@ -112,8 +77,12 @@ int main(int argc, const char** argv)
     spec.build = [](const std::string& task, const std::string& yaml, CostType cost) {
         return std::make_unique<MPPILocomotionPD>(task, yaml, cost);
     };
-    spec.supported = damping_supported;
-    spec.command   = motor_command;
+    spec.supported = [](const MPPILocomotionPD& mppi, const RobotModel& rm) {
+        return damping_supported(mppi, rm.joint_damping);
+    };
+    spec.command = [](MPPILocomotionPD& mppi, const RobotState& state, const RobotModel& rm) {
+        return motor_command(mppi, state, rm.joint_damping);
+    };
 
     return run_realtime(argc, argv, spec);
 }

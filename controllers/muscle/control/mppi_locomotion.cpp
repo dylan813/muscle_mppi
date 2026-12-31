@@ -14,6 +14,8 @@
 #include <omp.h>
 #include <yaml-cpp/yaml.h>
 
+namespace muscle {
+
 // ============================================================================
 // Constructor
 // ============================================================================
@@ -572,3 +574,4 @@ void MPPILocomotion::update(const RobotState& state)
         std::chrono::steady_clock::now() - t_start).count();
 }
 
+}  // namespace muscle

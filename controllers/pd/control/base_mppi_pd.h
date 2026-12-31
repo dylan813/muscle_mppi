@@ -8,6 +8,8 @@
 #include "../utils/tasks_pd.h"
 #include "../../common/control_utils.h"   // unitree_pd_torque
 
+namespace pd {
+
 // PD-actuated variant of BaseMPPI: action space is one desired joint position
 // per joint (NUM_JOINTS-wide), not an interleaved antagonistic muscle pair
 // (NUM_MUSCLES-wide). See muscle/control/base_mppi.h for the muscle-actuated original.
@@ -88,3 +90,5 @@ protected:
     std::mt19937 rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};
 };
+
+}  // namespace pd

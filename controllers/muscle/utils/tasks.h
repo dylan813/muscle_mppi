@@ -6,6 +6,8 @@
 #include "../../common/muscle.h"
 #include "../../common/task_config.h"
 
+namespace muscle {
+
 // Default task file for every muscle-variant binary (absolute, see common/task_config.h).
 inline const std::string kDefaultTasksYaml = repo_path("controllers/muscle/utils/tasks.yaml");
 
@@ -17,3 +19,5 @@ struct TaskConfig : TaskConfigBase {
 
 TaskConfig load_task(const std::string& task_name,
                      const std::string& yaml_path = kDefaultTasksYaml);
+
+}  // namespace muscle

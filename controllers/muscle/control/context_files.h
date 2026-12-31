@@ -22,6 +22,8 @@
 #include "mppi_locomotion.h"
 #include "../../common/npy.h"
 
+namespace muscle {
+
 constexpr int kContextStateSize = 3 + 4 + 3 + 3 + 2 * NUM_JOINTS;
 constexpr int kContextGoalSize  = 4 + 3 + 2;
 
@@ -152,3 +154,5 @@ inline RolloutContext ContextReader::read(int row, std::vector<double>& plan) co
     plan.assign(chosen, chosen + row_size(plan_));
     return c;
 }
+
+}  // namespace muscle

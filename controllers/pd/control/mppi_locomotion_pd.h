@@ -14,6 +14,8 @@
 #include "../../common/motor.h"
 #include "../../common/muscle.h"
 
+namespace pd {
+
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
     double pos_y       = 0.0;  // L1 world-frame y-position error
@@ -331,3 +333,5 @@ private:
     Motor  motor_;
     double last_ctrl_[NUM_JOINTS] = {};
 };
+
+}  // namespace pd

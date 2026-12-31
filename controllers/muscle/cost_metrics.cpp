@@ -43,6 +43,8 @@
 #include "control/context_files.h"
 #include "control/mppi_locomotion.h"
 
+using namespace muscle;
+
 enum class Request : int32_t { End = 0, Select = 1, Score = 2, ScoreTerms = 3 };
 
 // One plan's ScoreTerms reply: cost, valid, then cost type `type`'s terms.

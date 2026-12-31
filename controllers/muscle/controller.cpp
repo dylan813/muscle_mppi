@@ -7,22 +7,19 @@
 // (../common/realtime.h); output goes to analysis/data/online_sim/. A task
 // with a policy: block runs its learned policy, as in sync_sim_controller.
 //
-// The command is actuate()'s ctrl as LowCmd tau and motor_damping() as kd, so
-// the robot's motor applies ctrl − kd·q̇ at its own rate with its current
-// velocity: the damping sync_sim_controller adds to MuJoCo's joint damping
-// instead (run_sim() in ../common/harness.h). The joint's physical damping
-// (kd_sim) is the robot's own and is not sent.
+// The command sent is motor_command()'s (motor_command.h).
 
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
 #include <memory>
 #include <ostream>
 #include <string>
 #include <vector>
 
 #include "control/mppi_locomotion.h"
+#include "motor_command.h"
 #include "../common/realtime.h"
+
+using namespace muscle;
 
 static void write_terms(std::ostream& csv, CostType cost, const CostTerms& c)
 {
@@ -113,29 +110,6 @@ struct MuscleColumns {
     }
 };
 
-// kd_sim must be the robot's own joint damping: DDS can't change it.
-static bool damping_supported(const MPPILocomotion& mppi, const RobotModel& rm)
-{
-    const double* kd_sim = mppi.task_ref().muscle.kd_sim;
-    for (int j = 0; j < NUM_JOINTS; ++j) {
-        const double damping = rm.m->dof_damping[rm.qv[j]];
-        if (std::abs(damping - kd_sim[j]) <= 1e-12) continue;
-        fprintf(stderr, "muscle.kd_sim[%d] is %g but the model's joint damping is %g; "
-                        "the robot's own damping can't be changed over DDS.\n",
-                j, kd_sim[j], damping);
-        return false;
-    }
-    return true;
-}
-
-static MotorCommand motor_command(MPPILocomotion& mppi, const RobotState& state, const RobotModel&)
-{
-    double tau[NUM_JOINTS], kd[NUM_JOINTS];
-    mppi.actuate(state, tau);
-    for (int j = 0; j < NUM_JOINTS; ++j) kd[j] = mppi.motor_damping(j);
-    return torque_command(tau, kd);
-}
-
 int main(int argc, const char** argv)
 {
     RealtimeSpec<MPPILocomotion, MuscleColumns> spec;
@@ -145,8 +119,12 @@ int main(int argc, const char** argv)
     spec.build = [](const std::string& task, const std::string& yaml, CostType cost) {
         return std::make_unique<MPPILocomotion>(task, yaml, cost);
     };
-    spec.supported = damping_supported;
-    spec.command   = motor_command;
+    spec.supported = [](const MPPILocomotion& mppi, const RobotModel& rm) {
+        return damping_supported(mppi, rm.joint_damping);
+    };
+    spec.command = [](MPPILocomotion& mppi, const RobotState& state, const RobotModel&) {
+        return motor_command(mppi, state);
+    };
 
     return run_realtime(argc, argv, spec);
 }

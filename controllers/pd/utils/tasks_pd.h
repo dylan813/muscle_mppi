@@ -5,6 +5,8 @@
 
 #include "../../common/task_config.h"
 
+namespace pd {
+
 // Default task file for every PD-variant binary (absolute, see common/task_config.h).
 inline const std::string kDefaultTasksPdYaml = repo_path("controllers/pd/utils/tasks_pd.yaml");
 
@@ -45,3 +47,5 @@ struct TaskConfig : TaskConfigBase {
 
 TaskConfig load_task(const std::string& task_name,
                      const std::string& yaml_path = kDefaultTasksPdYaml);
+
+}  // namespace pd

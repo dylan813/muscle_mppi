@@ -10,6 +10,8 @@
 #include "../utils/tasks.h"
 #include "../../common/flow_policy.h"
 
+namespace muscle {
+
 static constexpr int OBS_ACT = OBS_BASE_DIM;
 static constexpr int OBS_DIM = OBS_ACT + NUM_MUSCLES;
 
@@ -21,3 +23,5 @@ inline void build_observation(const RobotState& state, const double act[NUM_MUSC
     build_base_observation(state, goal_pos, y);
     for (int m = 0; m < NUM_MUSCLES; ++m) y[OBS_ACT + m] = act[m];
 }
+
+}  // namespace muscle

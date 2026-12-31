@@ -6,6 +6,8 @@
 #include <string>
 #include "../utils/tasks.h"
 
+namespace muscle {
+
 class BaseMPPI {
 public:
     explicit BaseMPPI(const TaskConfig& task);
@@ -74,3 +76,5 @@ protected:
     std::mt19937 rng_;
     std::normal_distribution<double> normal_{0.0, 1.0};
 };
+
+}  // namespace muscle

@@ -14,6 +14,8 @@
 #include "../../common/motor.h"
 #include "../../common/muscle.h"
 
+namespace muscle {
+
 struct CostWeights {
     double pos_x       = 0.0;  // L1 world-frame x-position error
     double pos_y       = 0.0;  // L1 world-frame y-position error
@@ -378,3 +380,5 @@ private:
 
     FootGeoms feet_;   // the gait cost's planned stance forces act at these (common/activation_cost.h)
 };
+
+}  // namespace muscle
