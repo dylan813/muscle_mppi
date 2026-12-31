@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <limits>
 #include <memory>
 #include <string>
@@ -264,8 +265,10 @@ private:
     void policy_inputs();
     void sample_policy();
 
-    // costs_[s] = rollout(s) for s in [begin, end), on OpenMP's threads.
-    void roll_out(int begin, int end);
+    // costs_[s] = rollout(s) for every sample, on OpenMP's threads: MPPI's, then
+    // the policy's once policy_samples (sample_policy()) is done. One loop, so
+    // the policy's take threads MPPI's last ones leave idle.
+    void roll_out(const std::future<void>& policy_samples);
 
     // Mean |plan - solve_.gait_ref| over the horizon and muscles (ref_dev_*());
     // NaN with CostType::Joint.
@@ -339,8 +342,8 @@ private:
     // With the motor's damping implicit, the muscles' damping is MuJoCo joint
     // damping that changes every physics step, and joint damping lives in the
     // model. Rollouts running in parallel then can't share model_, so each
-    // OpenMP thread steps its own copy, made once and reused (about 54 MB
-    // each for go2). With it explicit, every thread steps model_.
+    // OpenMP thread steps its own copy, made once and reused. With it
+    // explicit, every thread steps model_.
     bool                  damping_per_step_ = false;
     std::vector<mjModel*> thread_models_;
 

@@ -120,10 +120,7 @@ BaseMPPIPD::BaseMPPIPD(const TaskConfig& task)
     if (task_.num_threads > 0)
         omp_set_num_threads(task_.num_threads);
 
-    char error[1000];
-    model_ = mj_loadXML(task_.model_path.c_str(), nullptr, error, sizeof(error));
-    if (!model_) throw std::runtime_error("Failed to load model: " + std::string(error));
-
+    model_ = load_planner_model(task_.model_path);
     model_->opt.timestep = task_.motor.physics_dt;
 
     data_.resize(total_samples() + 1);

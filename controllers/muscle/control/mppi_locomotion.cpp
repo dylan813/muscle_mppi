@@ -409,12 +409,14 @@ void MPPILocomotion::sample_policy()
     for (int i = 0; i < K * stride; ++i) plans[i] = std::clamp(plans[i], 0.0, 1.0);
 }
 
-void MPPILocomotion::roll_out(int begin, int end)
+void MPPILocomotion::roll_out(const std::future<void>& policy_samples)
 {
     ensure_thread_models();
     #pragma omp parallel for schedule(dynamic)
-    for (int s = begin; s < end; ++s)
+    for (int s = 0; s < total_samples(); ++s) {
+        if (s >= task_.n_samples) policy_samples.wait();
         costs_[s] = rollout(s);
+    }
 }
 
 // Index of the lowest of costs[begin, end), or -1 for an empty range.
@@ -503,19 +505,16 @@ void MPPILocomotion::update(const RobotState& state)
 
     // MPPI's and the policy's samples alike, as gpc's PolicyAugmentedController
     // rolls out and weighs them together. The policy makes its samples on its
-    // own thread (on the GPU, or one core) while MPPI's roll out; then its
-    // samples roll out.
+    // own thread (on the GPU, or one core) while MPPI's roll out; its samples
+    // roll out after them.
     const int n = total_samples();
     std::future<void> policy_samples;
     if (policy_) {
         policy_inputs();
         policy_samples = std::async(std::launch::async, &MPPILocomotion::sample_policy, this);
     }
-    roll_out(0, task_.n_samples);
-    if (policy_) {
-        policy_samples.get();   // rethrows the policy's errors
-        roll_out(task_.n_samples, n);
-    }
+    roll_out(policy_samples);
+    if (policy_) policy_samples.get();   // rethrows the policy's errors
 
     // Softmin weights (normalised), scaled by the range of MPPI's own samples
     // so the policy's can't flatten them (see softmin_weights()); cmin, ESS and

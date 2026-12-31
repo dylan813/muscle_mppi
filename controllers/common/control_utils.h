@@ -1,7 +1,7 @@
 #pragma once
 
 // Small stateless helpers shared by the controllers (and sims): the Unitree PD
-// law, frame rotation, base-body lookup, the goal-facing orientation target,
+// law, frame rotation, the planner's model, base-body lookup, the goal-facing orientation target,
 // and the MPPI warm-start / softmin update steps.
 //
 // Shared on purpose: the math inside both MPPI loops is identical for the muscle and PD variants so their
@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <mujoco/mujoco.h>
@@ -43,6 +45,27 @@ inline void world_to_body(const double xmat[9], const double v_world[3], double 
     v_body[0] = v_world[0]*xmat[0] + v_world[1]*xmat[3] + v_world[2]*xmat[6];
     v_body[1] = v_world[0]*xmat[1] + v_world[1]*xmat[4] + v_world[2]*xmat[7];
     v_body[2] = v_world[0]*xmat[2] + v_world[1]*xmat[5] + v_world[2]*xmat[8];
+}
+
+// The model MPPI's rollouts step: the scene file without its visual-only geoms,
+// whose poses MuJoCo would update every step. They don't affect the physics.
+// Throws if the file can't be loaded.
+inline mjModel* load_planner_model(const std::string& path)
+{
+    char error[1000] = "";
+    mjSpec* spec = mj_parseXML(path.c_str(), nullptr, error, sizeof(error));
+    if (!spec) throw std::runtime_error("Failed to load model: " + std::string(error));
+
+    spec->compiler.discardvisual = 1;
+    mjModel* model = mj_compile(spec, nullptr);
+    if (!model) {
+        const std::string message = mjs_getError(spec);
+        mj_deleteSpec(spec);
+        throw std::runtime_error("Failed to load model: " + message);
+    }
+
+    mj_deleteSpec(spec);
+    return model;
 }
 
 // Base (trunk) body id, trying the names used across Unitree models; falls back to 1.

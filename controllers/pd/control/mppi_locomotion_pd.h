@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <limits>
 #include <memory>
 #include <string>
@@ -234,8 +235,10 @@ private:
     void policy_inputs();
     void sample_policy();
 
-    // costs_[s] = rollout(s) for s in [begin, end), on OpenMP's threads.
-    void roll_out(int begin, int end);
+    // costs_[s] = rollout(s) for every sample, on OpenMP's threads: MPPI's, then
+    // the policy's once policy_samples (sample_policy()) is done. One loop, so
+    // the policy's take threads MPPI's last ones leave idle.
+    void roll_out(const std::future<void>& policy_samples);
 
     // Roll plan (horizon × NUM_JOINTS) out on d from c: MPPI's cost of it,
     // summed over the horizon.

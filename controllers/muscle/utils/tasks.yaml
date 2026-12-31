@@ -141,7 +141,7 @@ walk:
   # damping is, instead of held with the rest of the muscle torque for the
   # 10 ms step: held, it overshoots on a swinging leg and the joints jitter
   # (muscle.h hill_velocity_damping, common/motor.h). Costs one model copy
-  # (~54 MB) per rollout thread.
+  # per rollout thread.
   motor:
     damping:     implicit
 
