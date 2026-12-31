@@ -98,3 +98,12 @@ void FlowPolicy::sample(const double* y, int n, const double* prev_plans, const 
     session_.Run(Ort::RunOptions{nullptr}, kInputNames, inputs, 4, kOutputNames, &output, 1);
     std::copy(plans_.begin(), plans_.end(), plans);
 }
+
+void FlowPolicy::warm_up(int n)
+{
+    const std::vector<double> y(obs_dim_, 0.0);
+    const std::vector<double> prev_plans(static_cast<size_t>(n) * horizon_ * action_dim_, 0.0);
+    const std::vector<double> noise(static_cast<size_t>(n) * n_knots_ * action_dim_, 0.0);
+    std::vector<double>       plans(prev_plans.size());
+    sample(y.data(), n, prev_plans.data(), noise.data(), /*warm_start=*/0.0, plans.data());
+}

@@ -65,6 +65,19 @@ add_executable(cost_metrics
 )
 target_link_libraries(cost_metrics mujoco yaml-cpp pthread OpenMP::OpenMP_CXX onnxruntime::onnxruntime)
 
+# --- PD-actuated real-time controller over DDS (mirrors controller) ---
+add_executable(pd_controller
+    pd/pd_controller.cpp
+    pd/control/base_mppi_pd.cpp
+    pd/control/mppi_locomotion_pd.cpp
+    common/flow_policy.cpp
+    common/activation_cost.cpp
+    common/muscle.cpp
+    pd/utils/tasks_pd.cpp
+    common/task_config.cpp
+)
+target_link_libraries(pd_controller ${COMMON_LIBS} onnxruntime::onnxruntime)
+
 # --- PD-actuated lockstep sim (mirrors sync_sim_controller, but with ---
 # --- direct joint-space PD control instead of the muscle model)      ---
 add_executable(pd_sync_sim_controller

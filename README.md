@@ -59,7 +59,7 @@ make -j$(nproc)
 
 # Online Sim
 
-`controller` runs the muscle MPPI in real time against the unitree_mujoco simulator over DDS: the simulator keeps its own clock, and the controller plans once per task `dt` of that clock while the robot keeps moving. `launch_sim.sh` starts both, each on its own CPU cores; on shared cores MPPI's threads starve the simulator and its clock stalls during solves.
+`controller` (muscle) and `pd_controller` (PD) run MPPI in real time against the unitree_mujoco simulator over DDS: the simulator keeps its own clock, and the controller plans once per task `dt` of that clock while the robot keeps moving. `launch_sim.sh` starts both, each on its own CPU cores; on shared cores MPPI's threads starve the simulator and its clock stalls during solves.
 
 Terminal 1: the simulator, on the task's own scene file (its `model_path`, the file MPPI's model is built from)
 ```bash
@@ -73,10 +73,22 @@ cd muscle_mppi
 ./launch_sim.sh controller lo walk --cost activation --name test1
 ```
 
+For PD, add `--variant pd` (its tasks are in `controllers/pd/utils/tasks_pd.yaml`):
+```bash
+./launch_sim.sh --variant pd controller lo walk --cost joint --name test1
+```
+
+To run a learned policy, pass a task YAML with a `policy:` block and the cost the policy was trained on:
+```bash
+./launch_sim.sh --variant pd controller lo walk analysis/log/learning/pd_walk_joint/runtime/walk_policy1_mppi30.yaml --cost joint --name policy1
+```
+A solve must finish within the task's `dt`; on an RTX 5070 Ti, 1 policy sample next to MPPI's 30 fits in 10 ms and 30 policy samples do not.
+
 The simulator needs a display; over SSH, point `DISPLAY` (and `XAUTHORITY`) at the machine's desktop session. `launch_sim.sh` also gives the controller `OMP_WAIT_POLICY=passive` (idle MPPI threads sleep instead of spinning) unless it is set. `./launch_sim.sh plan` prints the detected cores and the split, and `./launch_sim.sh --help` lists everything.
 
 | Option (before the subcommand) | Effect |
 |---|---|
+| `--variant muscle\|pd` | which controller runs (default `muscle`) |
 | `--threads N` | MPPI threads, as `OMP_NUM_THREADS` (default: one per controller CPU) |
 | `--sim-cores N` | physical cores for the simulator (default 1, the highest-numbered) |
 | `--sim-cpus LIST`, `--ctrl-cpus LIST` | explicit CPU lists instead |
@@ -84,9 +96,11 @@ The simulator needs a display; over SSH, point `DISPLAY` (and `XAUTHORITY`) at t
 
 `./launch_sim.sh sweep 7 9 11 13 -- --cost activation` runs the controller once per MPPI thread count on the same CPUs, restarting the simulator each time.
 
-A run stops on a fall, when the task is complete (`end_on: success`), after `sim_duration`, or on Ctrl-C. It leaves the robot a command it keeps after the controller exits: the stand-up controller holding the standing pose (task complete, duration), or zero torque with damping (fall, Ctrl-C). The controller refuses tasks it can't run the way the synchronized sim does: `motor.substeps` other than 1, a `push:` block, `kd_sim` different from the model's joint damping, or a `dt` that isn't whole milliseconds.
+A run stops on a fall, when the task is complete (`end_on: success`), after `sim_duration`, or on Ctrl-C. It leaves the robot a command it keeps after the controller exits: the stand-up controller holding the standing pose (task complete, duration), or zero torque with damping (fall, Ctrl-C). The controller refuses tasks it can't run the way the synchronized sim does: `motor.substeps` other than 1, a `push:` block, `kd_sim` different from the model's joint damping (muscle), or a `dt` that isn't whole milliseconds.
 
-Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `online_sim` by default. The CSV has the synchronized sim's columns where the robot's messages allow, plus timing columns; `controllers/muscle/controller.cpp` lists them.
+The PD controller sends its joint targets and gains, and the motor runs the PD law at its own rate. MPPI plans with `pd.joint_damping`, which the robot's joints don't have, so the difference is added to the motor's kd (3 → 3.9 hip, 4.9 thigh and calf for `walk`).
+
+Output goes to `analysis/data/online_sim/` (or `pd_online_sim/`): `<name>.csv`, `<name>_qpos.csv` and a rollout `<name>.gif`, named `online_sim` (or `pd_online_sim`) by default. The CSV has the synchronized sim's columns where the robot's messages allow, plus timing columns; `controllers/common/realtime.h` and each controller's source list them.
 
 | Flag | Effect |
 |---|---|
@@ -94,7 +108,7 @@ Output goes to `analysis/data/online_sim/`: `<name>.csv`, `<name>_qpos.csv` and 
 | `--name <run>` | name the output files |
 | `--no-gif` | skip the GIF |
 | `--tick-log` | also write `<name>_ticks.csv`: every state message from the simulator (1 kHz), with joint velocities, torques and the command in effect |
-| `--plan-cost` | add the `plan_*` columns: one extra rollout per step, off by default so it doesn't affect timing |
+| `--plan-cost` | add the `plan_*` columns (PD: `plan_cost`): one extra rollout per step, off by default so it doesn't affect timing |
 
 # Synchronized Sims
 

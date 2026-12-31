@@ -137,6 +137,7 @@ MPPILocomotion::MPPILocomotion(const std::string& task_name, const std::string& 
     if (!task_.policy.path.empty()) {
         const PolicyShape shape{task_.horizon, knot_x_, OBS_DIM, "num_muscles", NUM_MUSCLES};
         policy_ = std::make_unique<FlowPolicy>(task_.policy.path, shape, task_.policy.device);
+        policy_->warm_up(task_.policy.num_samples);
     }
 }
 

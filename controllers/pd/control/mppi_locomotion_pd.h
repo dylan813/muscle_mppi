@@ -164,6 +164,11 @@ public:
         return std::visit([](const auto& p) { return p.task_success(); }, phases_);
     }
 
+    // Active gait's current column (GaitTable::column()); -1 for a task without phases.
+    int gait_column() const {
+        return std::visit([](const auto& p) { return p.active_gait() ? p.active_gait()->column() : -1; }, phases_);
+    }
+
     const PDParams&    pd_params() const { return pd_; }
     const TaskConfig&  task_ref()  const { return task_; }
     // Commanded joint targets at the most recently issued command — the

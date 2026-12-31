@@ -111,6 +111,11 @@ public:
     void sample(const double* y, int n, const double* prev_plans, const double* noise,
                 double warm_start, double* plans);
 
+    // Run sample() once for n plans on zeros and discard them. The first call
+    // for a given n sets the GPU up (about 350 ms on an RTX 5070 Ti), which
+    // would otherwise stall the first update() while the robot moves.
+    void warm_up(int n);
+
 private:
     int horizon_;
     int n_knots_;

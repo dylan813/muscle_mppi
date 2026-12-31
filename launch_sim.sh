@@ -13,11 +13,13 @@
 #   ./launch_sim.sh sweep THREADS... [-- controller args]
 #
 # The simulator loads the task's own scene file (its model_path in the task
-# YAML, default task walk in controllers/muscle/utils/tasks.yaml): the file
+# YAML, default task walk in the --variant's task file): the file
 # the controller's MPPI model is built from, so the simulated robot and terrain
 # are the ones MPPI plans with.
 #
 # Options:
+#   --variant NAME    muscle (default) or pd: which controller runs, and the task
+#                     file and output folder that go with it
 #   --sim-cores N     physical cores reserved for the simulator (default 1, the
 #                     highest-numbered; 0 leaves every CPU to the controller)
 #   --sim-cpus LIST   simulator CPUs, e.g. 7,15 (overrides --sim-cores)
@@ -46,18 +48,17 @@
 #   ./launch_sim.sh plan
 #   ./launch_sim.sh sim walk                              # terminal 1
 #   ./launch_sim.sh --threads 11 controller lo walk --cost activation       # terminal 2
+#   ./launch_sim.sh --variant pd controller lo walk --cost joint
 #   ./launch_sim.sh sweep 7 9 11 13 -- --cost activation
 #   ./launch_sim.sh --sim-cores 0 controller eth0 walk --cost activation    # on the robot: no simulator
 
 set -uo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-CONTROLLER="$REPO_ROOT/controllers/build/controller"
 SIMULATOR="$REPO_ROOT/unitree_mujoco/simulate/build/unitree_mujoco"
-TASKS_YAML="$REPO_ROOT/controllers/muscle/utils/tasks.yaml"
-RUN_DIR="$REPO_ROOT/analysis/data/online_sim"
 DDS_URI='<CycloneDDS><Domain><SharedMemory><Enable>false</Enable></SharedMemory></Domain></CycloneDDS>'
 
+VARIANT="muscle"
 SIM_CORES=1
 SIM_CPUS=""
 CTRL_CPUS=""
@@ -72,6 +73,7 @@ usage() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --variant)   VARIANT="$2"; shift 2 ;;
         --sim-cores) SIM_CORES="$2"; shift 2 ;;
         --sim-cpus)  SIM_CPUS="$2"; shift 2 ;;
         --ctrl-cpus) CTRL_CPUS="$2"; shift 2 ;;
@@ -85,6 +87,20 @@ while [[ $# -gt 0 ]]; do
 done
 [[ $# -gt 0 ]] || usage 1
 COMMAND="$1"; shift
+
+case "$VARIANT" in
+    muscle)
+        CONTROLLER="$REPO_ROOT/controllers/build/controller"
+        TASKS_YAML="$REPO_ROOT/controllers/muscle/utils/tasks.yaml"
+        RUN_DIR="$REPO_ROOT/analysis/data/online_sim" ;;
+    pd)
+        CONTROLLER="$REPO_ROOT/controllers/build/pd_controller"
+        TASKS_YAML="$REPO_ROOT/controllers/pd/utils/tasks_pd.yaml"
+        RUN_DIR="$REPO_ROOT/analysis/data/pd_online_sim" ;;
+    *)
+        echo "--variant is muscle or pd, not '$VARIANT'." >&2
+        exit 1 ;;
+esac
 
 # ── CPU topology ─────────────────────────────────────────────────────────────
 

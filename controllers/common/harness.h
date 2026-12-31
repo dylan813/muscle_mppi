@@ -1,7 +1,7 @@
 #pragma once
 
 // Everything around the controller when running the robot: the stand-up
-// procedure (used by the DDS controller and both sims), the MuJoCo sim
+// procedure (used by the DDS controllers and both sims), the MuJoCo sim
 // harness helpers (model setup, spawn placement, state readout), and run_sim(),
 // the standalone sim program both sims share. Its output files (CSV/qpos logs,
 // rollout GIF) and --save trial copying are in log.h.
@@ -38,7 +38,7 @@
 // Stand-up procedure
 // ============================================================================
 
-// Stand-up procedure shared by the DDS controller (muscle/controller.cpp)
+// Stand-up procedure shared by the DDS controllers (realtime.h)
 // and both standalone sims: a tanh-ramped PD blend from the crouched
 // stand-down pose to the standing pose, following unitree_mujoco's stand_go2.cpp
 // (its stand-down pose, ramp and gains; the standing pose is the gaits' own).

@@ -136,6 +136,7 @@ MPPILocomotionPD::MPPILocomotionPD(const std::string& task_name, const std::stri
     if (!task_.policy.path.empty()) {
         const PolicyShape shape{task_.horizon, knot_x_, OBS_BASE_DIM, "num_joints", NUM_JOINTS};
         policy_ = std::make_unique<FlowPolicy>(task_.policy.path, shape, task_.policy.device);
+        policy_->warm_up(task_.policy.num_samples);
     }
 }
 
@@ -458,7 +459,7 @@ void MPPILocomotionPD::update(const RobotState& state)
     // common/control_utils.h).
     solve_.state = state;
     std::memcpy(solve_.q_filt, real_q_filt_, NUM_JOINTS * sizeof(double));
-    solve_.column = std::visit([](const auto& p) { return p.active_gait() ? p.active_gait()->column() : -1; }, phases_);
+    solve_.column = gait_column();
     solve_.phase  = solve_.column < 0 ? -1 : std::visit([](const auto& p) { return p.phase_index(); }, phases_);
     fill_gait_refs(solve_);
     const bool dwelling = std::visit([](const auto& p) { return p.dwelling(); }, phases_);
