@@ -30,10 +30,11 @@ struct MuscleParams {
 
     // Co-contraction level in [0, 1]: where on the torque-balance line (all
     // activation pairs producing the required joint torque) activations are
-    // chosen. 0.5 = minimum co-contraction, 1.0 = maximum (stiffest). Used for
-    // the warm start (holding the settled standing pose), for inverting rollout
-    // states in the gait-tracking cost, and for generating the activation gaits
-    // (activation_cost.h), which regenerate when it changes.
+    // chosen. 0.0 = minimum co-contraction, 0.5 = midpoint, 1.0 = maximum
+    // (stiffest). Used for the warm start (holding the settled standing
+    // pose), for inverting rollout states in the gait-tracking cost, and for
+    // generating the activation gaits (activation_cost.h), which regenerate
+    // when it changes.
     double stiffness = 0.75;
 
     // Ablation switches, set from the task's optional `ablation:` block (all
